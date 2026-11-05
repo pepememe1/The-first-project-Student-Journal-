@@ -17,6 +17,7 @@ reminder_parse.py — извлечение даты и времени из те�
 """
 import re
 from datetime import datetime, timedelta
+from typing import cast
 
 MONTHS = {
     "января": 1, "февраля": 2, "марта": 3, "апреля": 4, "мая": 5, "июня": 6,
@@ -42,7 +43,7 @@ def _with_time(day: datetime, hh, mm) -> datetime:
     return day.replace(hour=hh, minute=mm or 0, second=0, microsecond=0)
 
 
-def parse_reminder(text: str, now: datetime) -> dict:
+def parse_reminder(text: str, now: datetime) -> dict | None:
     """Найти в тексте дату/время. Возвращает {'when': datetime, 'matched': str} или None.
 
     `now` передаётся ЯВНО (а не берётся из системных часов) — так функция чистая и её
@@ -97,7 +98,8 @@ def parse_reminder(text: str, now: datetime) -> dict:
     if hh is not None:
         when = _with_time(now, hh, mm)
         if when > now:
-            return {"when": when, "matched": tm.group(0)}
+            #hh задаётся только внутри `if tm`, поэтому совпадение здесь есть.
+            return {"when": when, "matched": cast("re.Match[str]", tm).group(0)}
     return None
 
 

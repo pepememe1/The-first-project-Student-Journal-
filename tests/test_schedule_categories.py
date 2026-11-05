@@ -39,14 +39,6 @@ def test_categories_registry_has_four_entries_with_dated_flags():
     assert P.CATEGORIES["bakalavriat"]["prefix"] is None
 
 
-def test_old_constants_still_derive_from_registry():
-    """COLLEGE_DIR/COLLEGE_INDEX/_COLLEGE_PREFIX — обратная совместимость для кода,
-    который их ещё импортирует напрямую."""
-    assert P.COLLEGE_DIR == P.CATEGORIES["college"]["dir"]
-    assert P.COLLEGE_INDEX == P.category_index_url("college")
-    assert P._COLLEGE_PREFIX == "К"
-
-
 # ── list_category_groups / list_college_groups (совместимость) ──────────────
 
 def test_list_category_groups_bakalavriat_takes_all_no_prefix_filter():

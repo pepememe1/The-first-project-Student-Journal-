@@ -5,7 +5,7 @@ test_voice_command.py — Детерминированный разбор гол
 все конфликтные ситуации, где обязан быть переспрос, а не молчаливое неверное действие.
 """
 import pytest
-from voice_command import parse, stt_context
+from voice_command import parse
 
 ROSTER = [("Иванов", "Иван"), ("Петров", "Пётр"), ("Гордеев", "Ярослав"),
           ("Иванов", "Олег"), ("Смирнова", "Анна")]
@@ -139,11 +139,6 @@ def test_heard_is_preserved():
 def test_summary_mentions_student_and_value():
     c = ok("Гордееву пять")
     assert "Гордеев" in c.summary and "5" in c.summary and "Практика" in c.summary
-
-
-def test_stt_context_lists_roster():
-    ctx = stt_context(ROSTER)
-    assert "Гордеев" in ctx and "Смирнова" in ctx and "пять" in ctx
 
 
 # ── ВОПРОСЫ (информационные) → Q&A, НЕ запись ──────────────────────────────────────
@@ -480,13 +475,6 @@ def test_present_not_confused_by_negation_extended():
     assert c.ok and c.action == "absent_n", (c.error, c.action)
 
 
-def test_stt_context_has_buryat_hints():
-    ctx = stt_context(BUR_ROSTER)
-    assert "Гындынова" in ctx and "Бато" in ctx      # опоры бурятской фонетики
-    assert "Арюна" in ctx                             # реальный ростер тоже
-    assert "пятёрка" in ctx and "опоздал" in ctx
-
-
 def test_excused_wording_no_longer_marks_anything():
     """🔥 Формулировки уважительной причины («отпросился», «на соревнованиях», «по
     справке») больше не дают метку ВООБЩЕ — и это важнее, чем кажется.
@@ -506,7 +494,7 @@ def test_excused_wording_no_longer_marks_anything():
 def test_length_pruning_never_changes_the_match():
     """Отсечение по длине обязано быть ТОЧНЫМ: тот же ответ, что и без него.
 
-    🔥 Куплено настоящим дефектом (найден Полковником 23.08.2026). Граница
+    🔥 Куплено настоящим дефектом (найден аудитом 23.08.2026). Граница
     2·min/(|a|+|b|) верна для ПРЯМОГО сравнения, но `_similar` берёт максимум с
     ФОНЕТИЧЕСКИМ, а `_phon` строку укорачивает (удвоенные буквы схлопываются, ь и ъ
     удаляются). Посчитанная по исходным длинам граница для фонетики занижена, и пара

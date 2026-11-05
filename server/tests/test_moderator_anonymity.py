@@ -235,7 +235,7 @@ def _task_of(state, tid):
     return next(t for t in state["tasks"] if t["id"] == tid)
 
 
-# ── Нашёл Полковник 21.10.2026 после первой починки M02 ──────────────────────────────
+# ── Нашёл аудит 21.10.2026 после первой починки M02 ──────────────────────────────
 #Обратный ход (проверен): вернуть `user_fio(peer)` в заголовок личного чата — краснеет
 #`test_direct_chat_with_a_moderator_is_titled_by_number`; вернуть `sender.full_name` в
 #снимок пересылки или убрать маску в `chat_saved` — `test_forwarded_moderator_message_…`.
@@ -273,7 +273,7 @@ def test_direct_chat_id_is_the_same_from_both_sides(client):
 
 def test_an_ordinary_pair_keeps_the_old_chat_id(client):
     """Без модератора id прежний: на бою 44 личных чата, и новая формула не имеет права
-    завести им двойников (замечание Полковника 21.10.2026)."""
+    завести им двойников (замечание аудита 21.10.2026)."""
     from conftest import make_teacher
     from app.models import direct_conversation_id
     admin = make_admin(client)

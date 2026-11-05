@@ -25,7 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 REGISTRY = os.path.join(ROOT, "docs", "security", "SUBPROCESSORS.md")
 
 #Каталоги продукта, которые реально ходят в сеть от имени сервера ИЛИ КЛИЕНТА.
-#🔥 `web/src` и `web/public` ДОБАВЛЕНЫ 05.09.2026 после разбора Полковника. Их тут не
+#🔥 `web/src` и `web/public` ДОБАВЛЕНЫ 05.09.2026 после разбора аудита. Их тут не
 #было, и это делало проверку опасной: она молчала ровно про тот случай, ради которого
 #заведена. В `web/src/utils/videoEmbed.js` лежат встраивания YouTube, VK и Rutube —
 #браузер студента грузит iframe с youtube.com, то есть с сервера Google LLC, той самой

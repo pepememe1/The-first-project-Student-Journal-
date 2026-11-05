@@ -101,7 +101,7 @@ test('учётка студента: поле нового пароля в ре�
   assert.match(STUDENTS, /@click="regeneratePassword"/)
   assert.match(STUDENTS, /:disabled="pwOwned"[\s\S]{0,400}@click="regeneratePassword"/, '⟳ не гаснет')
   //Пароль, набранный или сгенерированный ДО ответа о владении, из формы убирается: иначе
-  //погашенное поле унесло бы его в сохранение (нашёл Полковник 28.10.2026).
+  //погашенное поле унесло бы его в сохранение (нашёл аудит 28.10.2026).
   const check = STUDENTS.slice(STUDENTS.indexOf('function checkOwned('), STUDENTS.indexOf('function openCreate('))
   assert.match(check, /if \(pwOwned\.value\) form\.value\.password = ''/, 'набранный пароль остаётся в форме')
 })

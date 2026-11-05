@@ -93,6 +93,7 @@ def lookup(ip: str) -> dict:
     except sqlite3.Error:
         return _empty()
     try:
+        key: int | str
         if addr.version == 4:
             key = int(addr)
             row = conn.execute("SELECT start, end, asn, cc FROM v4 WHERE start <= ? "

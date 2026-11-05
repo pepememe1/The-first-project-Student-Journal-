@@ -357,7 +357,7 @@ def test_the_allowed_list_is_exactly_enough_to_set_the_factor_up(client, as_prod
 
 
 def test_admin_with_a_configured_factor_can_still_reset_his_password(client):
-    """🔥 ЗАМКОВ БЫЛО ТРИ, А СНЯЛИ ДВА (нашёл Полковник 06.09.2026).
+    """🔥 ЗАМКОВ БЫЛО ТРИ, А СНЯЛИ ДВА (нашёл аудит 06.09.2026).
 
     `mfa.guard_action` спрашивал таблицу НАПРЯМУЮ (`row_for` + `confirmed_at`) и решение
     «действует ли фактор» принимал МИМО `is_active`. Итог: администратор, снятый с фактора

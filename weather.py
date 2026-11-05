@@ -57,7 +57,7 @@ _WMO = {
 }
 
 _lock = threading.Lock()
-_cache = {"at": 0.0, "data": None}
+_cache: dict = {"at": 0.0, "data": None}
 
 
 def _fetch() -> dict:

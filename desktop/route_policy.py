@@ -41,7 +41,7 @@ import re
 #          ответе, досылается на бой, и тот откажет, если период за это время сменился
 #          (J10, исследование синка 25.09.2026, W-08). Без него занятие, созданное офлайн
 #          30 декабря и досланное 12 января, легло бы на бою в другой семестр.
-REPLAY = (
+REPLAY: tuple[dict, ...] = (
     {"method": "POST", "path": r"/web/teacher/grade", "table": "grades", "base": True},
     {"method": "POST", "path": r"/web/teacher/lesson", "table": "lessons", "base": False,
      "create": True, "term": True},

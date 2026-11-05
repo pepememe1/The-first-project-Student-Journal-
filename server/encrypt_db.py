@@ -45,8 +45,9 @@ def main():
     conn = sqlcipher3.connect(path)
     try:
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # свести всё в основной файл
-    except Exception:
-        pass
+    except Exception as e:
+        #Не страшно: экспорт читает базу запросами и видит журнал WAL. Но знать стоит.
+        print(f"[encrypt_db] чекпойнт WAL не прошёл ({e}), продолжаю экспорт")
     conn.execute("ATTACH DATABASE '%s' AS encrypted KEY \"x'%s'\"" % (enc, key))
     conn.execute("SELECT sqlcipher_export('encrypted')")
     conn.execute("DETACH DATABASE encrypted")

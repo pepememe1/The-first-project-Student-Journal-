@@ -82,6 +82,8 @@ _ACTION_RU = {
     "absent_n": "пропуск (Н)", "absent_b": "пропуск по болезни (Б)",
     "absent_o": "опоздание (О)",
 }
+# Что записывается в журнал за действие посещаемости (grading.ATTENDANCE_VALUES).
+_MARK_OF = {"present": "✓", "absent_n": "Н", "absent_b": "Б", "absent_o": "О"}
 
 
 #Маркеры ВОПРОСА (информационный запрос, НЕ запись). Если встречаются — команду записи
@@ -353,12 +355,11 @@ def parse(text: str, roster: list[tuple[str, str]],
         return base
 
     if absence:
-        action = absence
-        value = {"absent_n": "Н", "absent_b": "Б", "absent_o": "О"}[absence]
+        action, value = absence, _MARK_OF[absence]
     elif in_scale:
         action, value = "grade", in_scale[0]
     elif _has_present(text):
-        action, value = "present", "✓"
+        action, value = "present", _MARK_OF["present"]
     else:
         base.error = ("Не понял действие. Скажите оценку (2–5) или "
                       "«пропуск» / «болеет» / «опоздал» / «был на паре».")
@@ -415,37 +416,6 @@ def parse(text: str, roster: list[tuple[str, str]],
     base.student = student
     base.summary = f"{who}: {_ACTION_RU.get(action, action)} «{value}» за {base.lesson_label}"
     return base
-
-
-#Ориентиры бурятской фонетики для Whisper: типичные ОСНОВЫ и целые фамилии/имена региона.
-#Не привязаны к конкретной группе — просто смещают модель к правильному звучанию, чтобы
-#«Гындынова» не превратилась в «Гундинова», а «Арюна» в «Арина». Роняем в initial_prompt
-#вместе с реальным ростером (он всегда важнее — стоит последним, ближе к речи).
-_BURYAT_HINT = (
-    "Дамбаева, Гындынова, Самбуева, Цыренова, Дондоков, Батоева, Жамьянова, "
-    "Раднаева, Дашиев, Очиров, Бадмаев, Аюшеева, Доржиева, Будаев, Найданова, "
-    "Тугаринова, Цыбикова, Ринчинов, Гомбоев, Шойдоков; Бато, Арюна, Аюр, Саяна, "
-    "Баир, Соёл, Оюна, Доржо, Туяна, Чимит, Дулма, Жаргал, Намжил, Сэсэг"
-)
-
-
-def stt_context(roster: list[tuple[str, str]]) -> str:
-    """Подсказка для Whisper (initial_prompt): реальные ФИО + ключевые слова темы + опоры
-    бурятской фонетики. Смещает распознавание к настоящим фамилиям и терминам журнала —
-    повышает точность в шуме и на редких (в т.ч. бурятских) именах.
-
-    Порядок важен: сначала общие термины и бурятские опоры, а РЕАЛЬНЫЙ ростер — в самом
-    конце, ближе к распознаваемой речи (последние слова промпта модель учитывает сильнее)."""
-    names = ", ".join(f"{f} {n}".strip() for (f, n) in (roster or []))
-    return ("Журнал успеваемости колледжа. Оценки: два, три, четыре, пять, "
-            "двойка, тройка, четвёрка, пятёрка, отлично, хорошо, удовлетворительно, "
-            "неудовлетворительно. Посещаемость: пропуск, прогулял, болеет, заболел, "
-            "опоздал, задержался, был на паре, присутствовал. "
-            "Команды преподавателя: поставь Иванову пять, отметь Петрову пропуск, "
-            "всей группе четыре, первым пяти по списку тройку, создай сегодня лекцию "
-            "по теме, добавь практику. "
-            f"Возможные фамилии и имена: {_BURYAT_HINT}. "
-            f"Студенты этой группы: {names}.")
 
 
 # ПАКЕТНЫЕ КОМАНДЫ и СОЗДАНИЕ ЗАНЯТИЯ (несколько студентов / вся группа / первые N)
@@ -683,9 +653,9 @@ def parse_batch(text: str, roster: list[tuple[str, str]],
     #Одно значение для «всей группы»/«первых N» (там значение общее).
     def _single_value(gp):
         if absence:
-            return absence, {"absent_n": "Н", "absent_b": "Б", "absent_o": "О"}[absence]
+            return absence, _MARK_OF[absence]
         if present:
-            return "present", "✓"
+            return "present", _MARK_OF["present"]
         grades = sorted({g for _, g in gp})
         if len(grades) == 1:
             return "grade", grades[0]
@@ -754,7 +724,7 @@ def parse_batch(text: str, roster: list[tuple[str, str]],
     items = []
     if absence or present:
         action = absence or "present"
-        value = {"absent_n": "Н", "absent_b": "Б", "absent_o": "О", "present": "✓"}[action]
+        value = _MARK_OF[action]
         if grade_pos:
             base.error = ("В команде и оценка, и посещаемость — скажите что-то одно.")
             return base

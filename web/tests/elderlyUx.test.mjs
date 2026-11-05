@@ -46,7 +46,7 @@ function filledInBothContrastBlocks(css) {
   const manual = /html\.gb-contrast :is\(a, button\)\.bg-accent-glow \{ background-color: var\(--gb-accent\) !important; \}/.test(css)
   const media = css.slice(css.indexOf('@media (prefers-contrast: more)'))
   const system = /\n {2}:is\(a, button\)\.bg-accent-glow \{ background-color: var\(--gb-accent\) !important; \}/.test(media)
-  //Голый «.bg-accent-glow {» заливал и баннеры со своей зелёной кнопкой внутри (Полковник 23.10.2026).
+  //Голый «.bg-accent-glow {» заливал и баннеры со своей зелёной кнопкой внутри (аудит 23.10.2026).
   const bare = /(^|\n)\s*(html\.gb-contrast )?\.bg-accent-glow[ ,{]/.test(css)
   return manual && system && !bare
 }
@@ -67,7 +67,7 @@ test('обратный ход: правило только в одном бло�
 
 test('панель очков: ширина из развёрнутого ref, а не `.value` в шаблоне', () => {
   //В шаблоне <script setup> ref уже развёрнут: `menuW.value` давало «undefinedpx», и
-  //панель не росла со шрифтом (Полковник 23.10.2026).
+  //панель не росла со шрифтом (аудит 23.10.2026).
   const src = read('../src/components/AccessibilityMenu.vue')
   const tpl = src.slice(src.indexOf('<template>'))
   assert.match(tpl, /width: menuW \+ 'px'/)

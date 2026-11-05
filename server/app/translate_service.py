@@ -365,7 +365,7 @@ def sanitize_prefs(box) -> dict:
     сообщение и на какой язык. Незнакомый код языка ушёл бы прямо в промпт."""
     if not isinstance(box, dict):
         return {}
-    out = {}
+    out: dict = {}
     for field in _FIELDS:
         value = str(box.get(field, "")).strip().lower()
         allowed = set(LANGUAGES) | ({AUTO} if field.endswith("_from") else set())

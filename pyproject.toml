@@ -133,12 +133,16 @@ server = [
 # ── Разработка ─────────────────────────────────────────────────────────────────────
 dev = [
     "pytest>=8.0",
+    # Прогон в несколько процессов (`pytest -n 4`): у каждого процесса своя база (conftest).
+    "pytest-xdist>=3.8",
     # Сверка двух объявлений зависимостей (server/tests/test_requirements_complete.py)
     # читает этот файл. В 3.11+ есть встроенный tomllib, на 3.10 — нет.
     "tomli>=2.0; python_version < '3.11'",
     # Пересборка фирменных шрифтов в woff2 для web/public/fonts (tools/build_web_fonts.py).
     "fonttools>=4.50",
     "brotli>=1.1",
+    # Мёртвый код Python: гейт CI tools/code_health.py dead, настройки — [tool.vulture].
+    "vulture>=2.16",
 ]
 
 # ⚠️ package = false — корень НЕ является устанавливаемым пакетом.
@@ -189,6 +193,50 @@ ignore = ["B008"]
 #теперь не поймает — её ловит тест `test_messenger_routes.py`, который импортирует пакет.
 "server/app/routers/messenger/*.py" = ["F403", "F405"]
 
+[tool.vulture]
+# Читает tools/code_health.py (гейт CI — только функции, методы, классы, импорты и
+# недостижимый код). Тесты не сканируются намеренно: функция, которую зовёт только тест, —
+# обещание без вызывающего. Нужное в будущем переносится в archive/, а не в исключения.
+paths = ["."]
+exclude = ["archive/*", "web/*", "tests/*", "server/tests/*", "graphify-out/*",
+           "nuitka_out/*", "build/*", "dist/*", ".venv/*", "venv/*"]
+min_confidence = 60
+# Обработчики, которые зовёт фреймворк по регистрации, а не код по имени.
+ignore_decorators = ["@*.get", "@*.post", "@*.put", "@*.patch", "@*.delete",
+                     "@*.websocket", "@*.api_route", "@*.on_event", "@*.middleware",
+                     "@*.exception_handler", "@*.field_validator", "@*.model_validator",
+                     "@*.listens_for", "@pytest.fixture"]
+ignore_names = [
+    # Обратные вызовы html.parser.HTMLParser: их зовёт базовый класс.
+    "handle_starttag", "handle_endtag", "handle_data",
+    # Ленивые атрибуты модуля (PEP 562).
+    "__getattr__", "__dir__",
+    # Сброс состояния процесса между тестами.
+    "*_for_tests",
+    # Эталоны JS-портов: зовёт сайт, Python сверяется с портом общим контрактом
+    # docs/contracts/*.json. Расчёт оценок живёт в grading.py (§4.8).
+    "needs_retake",
+    # Методы моста окна программы: зовёт страница (window.pywebview.api.*), не Python.
+    "set_close_guard",
+]
+
+[tool.code_health]
+# Имена чужих API, которые комментарии называют, объясняя «почему»: в нашем коде их нет и не
+# будет, поэтому tools/code_health.py report не считает такие ссылки устаревшими.
+external_names = [
+    # DOM и WebView браузера
+    "setPointerCapture", "Range", "DateString", "TimeString",
+    # Android: RemoteViews виджета и androidx.webkit
+    "addView", "removeAllViews", "setAlpha", "addWebMessageListener", "allowedOriginRules",
+    # FastAPI и Starlette изнутри (desktop/local_api.py подменяет зависимости)
+    "get_dependant", "_build_effective_context",
+    # pywebview, Capgo updater, argostranslate
+    "ImmutableDict", "OPEN_EXTERNAL_LINKS_IN_BROWSER", "on_download_starting", "should_lock",
+    "downloadManifest", "package_data_dir",
+    # стандартная библиотека и пакеты, от которых отказались осознанно
+    "statvfs", "tzdata", "pyotp", "qrcode", "segno",
+]
+
 [tool.black]
 line-length = 100
 target-version = ["py310"]
@@ -213,8 +261,52 @@ follow_imports = "silent"
 #после снятия неявных Optional и аннотаций у полей, начинающихся с None.
 #⚠️ `data/exports.py` удалён 01.09.2026 и простоял здесь месяц: mypy падал на «Cannot read
 #file» ДО проверки, то есть типы не проверялись вообще (найдено 02.10.2026).
-files = ["data/terms.py", "grading.py", "log.py", "app_paths.py",
-         "sync/sync_client.py", "sync/sync_runner.py"]
+#
+#05.11.2026: список расширен с 5 до 109 модулей из 167; проверка идёт в CI (задача
+#«Клиентские тесты»), до этого её запускали только руками. Вне списка — в основном
+#мессенджер, запись журнала и модели: там тысячи ошибок от колонок SQLAlchemy без типов
+#(Column[str] вместо str), их лечит переход моделей на Mapped[...], а не правка по месту.
+#Платформа закреплена win32: так CI на Linux видит ровно то же, что машина разработчика,
+#а код программы с ctypes.windll и winreg не краснеет за атрибуты, которых нет на Linux.
+platform = "win32"
+files = ["app_paths.py", "college_clock.py", "data/app_settings.py", "data/audit.py",
+         "data/core.py", "data/data_store.py", "data/device_key.py", "data/local_db.py",
+         "data/security.py", "data/updater.py", "desktop/desk_outbox.py",
+         "desktop/local_mirror.py", "desktop/media_cache.py", "desktop/route_policy.py",
+         "desktop/server_admin.py", "desktop/single_instance.py", "desktop/temp_cache.py",
+         "desktop/webview2_app.py", "desktop/webview2_shell.py", "desktop_update.py",
+         "dropout_risk.py", "estimators.py", "grading.py", "log.py", "ota_files.py",
+         "profanity_filter.py", "reminder_parse.py", "schedule/model.py", "schedule/parser.py",
+         "server/app/activity_grading.py", "server/app/activity_state.py",
+         "server/app/alarm.py", "server/app/alarm_watch.py", "server/app/audit.py",
+         "server/app/canary.py", "server/app/client_app.py", "server/app/client_metrics.py",
+         "server/app/config.py", "server/app/connect.py", "server/app/course_rollover.py",
+         "server/app/curator_report.py", "server/app/data_transfer.py", "server/app/db.py",
+         "server/app/docx_export.py", "server/app/events.py", "server/app/gif_service.py",
+         "server/app/grade_policy.py", "server/app/group_archive.py", "server/app/hostcaps.py",
+         "server/app/ipgeo.py", "server/app/jobs_status.py", "server/app/klipy_media.py",
+         "server/app/mailer.py", "server/app/maintenance.py", "server/app/media_refs.py",
+         "server/app/message_search.py", "server/app/messenger_ai.py",
+         "server/app/msg_limit.py", "server/app/person_rules.py", "server/app/qr.py",
+         "server/app/reg_utils.py", "server/app/report_charts.py", "server/app/report_mail.py",
+         "server/app/request_metrics.py", "server/app/routers/appupdate.py",
+         "server/app/routers/clientreport.py", "server/app/routers/desktopupdate.py",
+         "server/app/routers/honeypot.py", "server/app/routers/media.py",
+         "server/app/routers/serverinfo.py", "server/app/routers/web/siteinfo.py",
+         "server/app/routers/web/termgrades.py", "server/app/rustore_push.py",
+         "server/app/schedule_conflicts.py", "server/app/schedule_web.py",
+         "server/app/schemas.py", "server/app/secrets_source.py", "server/app/security.py",
+         "server/app/shared_state.py", "server/app/storage.py", "server/app/stt_service.py",
+         "server/app/sync_clock.py", "server/app/sync_notify.py", "server/app/throttle.py",
+         "server/app/totp.py", "server/app/translate_service.py", "server/app/tts_service.py",
+         "server/app/vector_llm.py", "server/app/versioning.py", "server/app/vuln_watch.py",
+         "server/app/xlsx_export.py", "server/backfill_student_id.py",
+         "server/bench_messenger.py", "server/deploy/infra/scanner_repeat_seed.py",
+         "server/encrypt_db.py", "server/mfa_admin.py", "server/migrate_grade_keys.py",
+         "server/rotate_db_key.py", "server/run.py", "server/seed_demo.py", "server/serve.py",
+         "server/verify_audit.py", "study_hours.py", "sync/sync_client.py",
+         "sync/sync_runner.py", "teacher_match.py", "vector_nlu.py", "voice_command.py",
+         "weather.py"]
 
 [tool.bandit]
 #SAST по НАШЕМУ коду. Заведён 29.08.2026 вместе с починкой CI.

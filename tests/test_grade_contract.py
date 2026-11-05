@@ -46,7 +46,7 @@ def test_group_average_tie_is_not_rounded_up():
     assert grading.group_average([3.5, 3.75]) == 3.62
 
 
-#Формы копии «среднего средних». С 21.10.2026 не только `sum(x)/len(x)` (Полковник: копия
+#Формы копии «среднего средних». С 21.10.2026 не только `sum(x)/len(x)` (аудит: копия
 #`sum(r["a"] for r in rows) / len(rows)` и `statistics.mean(...)` прошли бы мимо).
 _AVERAGE_COPY = re.compile(
     r"sum\(\s*(\w+)\s*\)\s*/\s*len\(\s*\1\s*\)"          #sum(x) / len(x)

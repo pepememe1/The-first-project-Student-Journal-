@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from typing import cast
 
 #Токен-инициалы: «И.О.», «И.О», «И.» — точки могут отсутствовать у последней буквы.
 _INITIALS_RE = re.compile(r"^([А-ЯЁA-Z])\.?\s*([А-ЯЁA-Z])?\.?$", re.IGNORECASE)
@@ -107,7 +108,9 @@ def parse_portal_name(raw: str) -> tuple:
     if tail < len(parts) and tail > 0:
         letters = []
         for tok in parts[tail:]:
-            m = _INITIALS_RE.match(tok)
+            #Хвост parts[tail:] набран цикл выше только из токенов, прошедших _is_initials,
+            #то есть эта же регулярка по ним заведомо срабатывает.
+            m = cast("re.Match[str]", _INITIALS_RE.match(tok))
             letters.append((m.group(1) or "").upper())
             if m.group(2):
                 letters.append(m.group(2).upper())

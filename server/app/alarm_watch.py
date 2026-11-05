@@ -7,7 +7,8 @@
   • файлы — раз в минуту хеши ключей входа, учёток ОС, sshd, cron и юнитов systemd.
     База хешей лежит на диске, поэтому видна и правка, сделанная, пока сторож лежал;
   • здоровье — раз в минуту /health журнала и сайта снаружи. Три промаха подряд —
-    перезапуск службы и письмо, возврат — письмо «снова работает»;
+    перезапуск службы и письмо, возврат — письмо «снова работает». Сайт молчит снаружи, а
+    Caddy на машине отвечает — это сеть хостинга: письмо без перезапуска;
   • задачи — раз в 5 минут снимок таймеров systemd для вкладки «Автоматика» (`jobs_status`).
 
 «Свои» ключи — отпечатки в `TRUSTED_KEYS` (заводятся при установке из нынешних
@@ -26,11 +27,15 @@ import json
 import os
 import re
 import shutil
+import socket
+import ssl
 import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
+from typing import IO, cast
 from datetime import datetime
 
 import college_clock
@@ -208,7 +213,7 @@ def follow_journal(trusted_ref: dict) -> None:
         args += ["--after-cursor", cursor] if cursor else ["-n", "0"]
         proc = subprocess.Popen(args, stdout=subprocess.PIPE, text=True, errors="replace")
         saved = time.time()
-        for line in proc.stdout:
+        for line in cast(IO[str], proc.stdout):     #stdout=PIPE задан выше, не None
             try:
                 entry = json.loads(line)
             except ValueError:
@@ -253,7 +258,7 @@ def snapshot(path: str) -> dict | None:
     if not os.path.isfile(path):
         return None
     try:
-        out = {"h": _hash_file(path)}
+        out: dict = {"h": _hash_file(path)}
         if path.endswith("authorized_keys") or path == TRUSTED_KEYS:
             with open(path, encoding="utf-8", errors="replace") as fh:
                 keys = [key_fingerprint(ln) for ln in fh]
@@ -324,6 +329,27 @@ def _probe(url: str) -> bool:
         return False
 
 
+def _probe_local_site(host: str, port: int = 443, context: ssl.SSLContext | None = None) -> bool:
+    """/health сайта через Caddy этой же машины: адрес 127.0.0.1, имя сайта в SNI и Host.
+
+    Внешняя проверка идёт через сеть хостинга. Если молчит она, а эта отвечает, Caddy жив и
+    перезапуск ничего не даст: 03.11.2026 сеть reg.ru пропала на 4 минуты, и сторож
+    перезапустил исправный Caddy. Сертификат проверяется: с просроченным сайт снаружи тоже
+    не открыть, и тогда перезапуск уместен.
+    """
+    ctx = context or ssl.create_default_context()
+    request = "GET /health HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n" % host
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as raw:
+            with ctx.wrap_socket(raw, server_hostname=host) as tls:
+                tls.sendall(request.encode("ascii"))
+                head = tls.recv(64).decode("latin-1", "replace")
+    except (OSError, ValueError):
+        return False
+    parts = head.split(" ", 2)
+    return len(parts) > 1 and parts[1] == "200"
+
+
 def _restart(service: str) -> None:
     subprocess.run(["systemctl", "restart", service], timeout=120, check=False)
 
@@ -337,18 +363,26 @@ def _paused(now: float) -> bool:
 
 
 class Health:
-    """Счётчики промахов и решения «перезапустить / позвать человека / отбой»."""
+    """Счётчики промахов и решения «перезапустить / позвать человека / отбой».
+
+    `probe_caddy_local` отвечает, жив ли Caddy на самой машине. Без него сторож не отличает
+    упавший Caddy от пропавшей сети хостинга и перезапускает Caddy в обоих случаях.
+    """
 
     def __init__(self, probe_app, probe_site, restart=_restart, raise_alarm=alarm.raise_alarm,
                  hard_switch_on=lambda: os.path.exists(HARD_SWITCH_FLAG),
-                 paused=_paused, disk_free_pct=None):
+                 paused=_paused, disk_free_pct=None, probe_caddy_local=None):
         self.probe_app, self.probe_site = probe_app, probe_site
+        self.probe_caddy_local = probe_caddy_local
         self.restart, self.raise_alarm = restart, raise_alarm
         self.hard_switch_on, self.paused = hard_switch_on, paused
         self.disk_free_pct = disk_free_pct or _disk_free_pct
         self.fails = {"app": 0, "site": 0}
         self.since = {"app": 0.0, "site": 0.0}
         self.alerted = {"app": False, "site": False}
+        #На каком промахе был перезапуск: «не поднимается» считается от него, а не от начала
+        #сбоя, ведь до перезапуска могла пройти долгая полоса без сети.
+        self.restarted_at = {"app": 0, "site": 0}
 
     def tick(self, now: float) -> str:
         """Один проход; итог для счёта доступности: ok / fail / planned."""
@@ -365,7 +399,8 @@ class Health:
         elif app_ok:
             site_ok = self.probe_site()
             self._step("site", site_ok, now, "caddy",
-                       "Сайт не открывается снаружи", "Сайт снова открывается")
+                       "Сайт не открывается снаружи", "Сайт снова открывается",
+                       alive_inside=self.probe_caddy_local)
             result = "ok" if site_ok else "fail"
         self._disk()
         return result
@@ -378,29 +413,46 @@ class Health:
                               % free, "Уборка: bash /root/gb-deploy/maintenance/gb_cleanup.sh"],
                              key="disk", cooldown=6 * 3600)
 
-    def _step(self, what, ok, now, service, title_down, title_up):
+    def _step(self, what, ok, now, service, title_down, title_up, alive_inside=None):
         if ok:
             if self.alerted[what]:
                 mins = max(1, round((now - self.since[what]) / 60))
                 self.raise_alarm("health", title_up, ["Не отвечал около %d мин." % mins],
                                  key="up:%s:%d" % (what, now), cooldown=0)
-            self.fails[what], self.alerted[what] = 0, False
+            self.fails[what], self.alerted[what], self.restarted_at[what] = 0, False, 0
             return
         self.fails[what] += 1
-        if self.fails[what] == 1:
+        n = self.fails[what]
+        if n == 1:
             self.since[what] = now
-        if self.fails[what] == FAILS_TO_ACT:
-            self.restart(service)
-            self.alerted[what] = True
-            self.raise_alarm("health", title_down,
-                             ["Три проверки подряд без ответа — сторож перезапустил %s."
-                              % service, "Следующее письмо — «снова работает» или «не "
-                              "поднимается»."], key="down:%s" % what, cooldown=1800)
-        elif self.fails[what] == FAILS_TO_GIVE_UP:
-            self.raise_alarm("health", title_down + " и после перезапуска",
-                             ["Нужен человек: кнопка «Откат бэкап» → откат выкладки, или "
-                              "journalctl -u %s -n 50 на сервере." % service],
-                             key="stuck:%s" % what, cooldown=1800)
+        if n < FAILS_TO_ACT:
+            return
+        if self.restarted_at[what]:
+            if n == self.restarted_at[what] + FAILS_TO_GIVE_UP - FAILS_TO_ACT:
+                self.raise_alarm("health", title_down + " и после перезапуска",
+                                 ["Нужен человек: кнопка «Откат бэкап» → откат выкладки, или "
+                                  "journalctl -u %s -n 50 на сервере." % service],
+                                 key="stuck:%s" % what, cooldown=1800)
+            return
+        #Служба на машине отвечает — сбой снаружи, в сети хостинга. Перезапуск не нужен;
+        #проверка повторяется каждую минуту, и если служба всё же упадёт, перезапуск будет.
+        if alive_inside is not None and alive_inside():
+            if not self.alerted[what]:
+                self.alerted[what] = True
+                self.raise_alarm("health", title_down + ": сеть хостинга",
+                                 ["Три проверки подряд без ответа снаружи, но %s на машине "
+                                  "отвечает: так выглядит сбой сети у хостинга. Перезапуск не "
+                                  "поможет и не делался." % service,
+                                  "Проверить: статус хостинга и вход ssh gb. Следующее письмо "
+                                  "— «снова открывается»."], key="net:%s" % what, cooldown=1800)
+            return
+        self.restart(service)
+        self.restarted_at[what] = n
+        self.alerted[what] = True
+        self.raise_alarm("health", title_down,
+                         ["Три проверки подряд без ответа — сторож перезапустил %s." % service,
+                          "Следующее письмо — «снова работает» или «не поднимается»."],
+                         key="down:%s" % what, cooldown=1800)
 
 
 def _disk_free_pct() -> float | None:
@@ -414,6 +466,13 @@ def _disk_free_pct() -> float | None:
 def _site_health_url() -> str:
     from . import config
     return (config.SITE_URL or "https://esstu-gradebook.ru").rstrip("/") + "/health"
+
+
+def make_health(site: str) -> Health:
+    """Сторож здоровья с боевыми проверками: журнал, сайт снаружи и Caddy изнутри."""
+    host = urllib.parse.urlsplit(site).hostname or ""
+    return Health(lambda: _probe(APP_HEALTH), lambda: _probe(site),
+                  probe_caddy_local=lambda: _probe_local_site(host))
 
 
 # ── запуск ──────────────────────────────────────────────────────────────────────────
@@ -452,8 +511,7 @@ def main() -> int:
     if not trusted["keys"]:
         print("[alarm-watch] список своих ключей пуст (%s) — любой вход будет тревогой"
               % TRUSTED_KEYS, flush=True)
-    site = _site_health_url()
-    health = Health(lambda: _probe(APP_HEALTH), lambda: _probe(site))
+    health = make_health(_site_health_url())
 
     def files_tick():
         trusted["keys"] = read_trusted() or trusted["keys"]

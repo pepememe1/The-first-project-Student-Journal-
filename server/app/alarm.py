@@ -124,7 +124,7 @@ def raise_alarm(kind: str, title: str, lines: list, *, key: str = "",
     now = time.time() if now is None else now
     key = key or "%s:%s" % (kind, title)
     send = send or _send_mail
-    entry = {"ts": now, "kind": kind, "title": title, "lines": list(lines)[:8], "sent": False}
+    entry: dict = {"ts": now, "kind": kind, "title": title, "lines": list(lines)[:8], "sent": False}
     print("[alarm] %s — %s" % (title, "; ".join(map(str, lines))[:300]), flush=True)
     with _locked():
         st = read_state()

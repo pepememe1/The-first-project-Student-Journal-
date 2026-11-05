@@ -55,8 +55,8 @@ def _mix(a: tuple, b: tuple, t: float) -> tuple:
 
 def _save(frames: list) -> bytes:
     from PIL import Image
-    base = frames[-1].quantize(colors=128, method=Image.MEDIANCUT)
-    pal = [f.quantize(palette=base, dither=Image.NONE) for f in frames]
+    base = frames[-1].quantize(colors=128, method=Image.Quantize.MEDIANCUT)
+    pal = [f.quantize(palette=base, dither=Image.Dither.NONE) for f in frames]
     durs = [FRAME_MS] * (len(pal) - 1) + [HOLD_MS]
     buf = io.BytesIO()
     #⚠️ Без `loop`: признака повтора в файле нет — графика растёт один раз и стоит.

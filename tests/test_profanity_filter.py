@@ -7,7 +7,7 @@ test_profanity_filter.py — цензура мата (profanity_filter.py, ко�
 """
 import time
 
-from profanity_filter import MESSENGER_SAFE_MASK, censor, contains_profanity, find_spans
+from profanity_filter import MESSENGER_SAFE_MASK, censor, find_spans
 
 
 def test_plain_word_is_censored():
@@ -16,9 +16,9 @@ def test_plain_word_is_censored():
 
 def test_declined_forms_caught_by_root():
     """Поиск по корню — ловит склонения без явного перечисления каждой формы."""
-    assert contains_profanity("нахуярил")
-    assert contains_profanity("охуеть")
-    assert contains_profanity("ебаный")
+    assert find_spans("нахуярил")
+    assert find_spans("охуеть")
+    assert find_spans("ебаный")
 
 
 def test_stretched_letters_caught():
@@ -26,19 +26,19 @@ def test_stretched_letters_caught():
 
 
 def test_spaced_out_letters_caught():
-    assert contains_profanity("х у й")
-    assert contains_profanity("х.у.й")
-    assert contains_profanity("х-у-й")
+    assert find_spans("х у й")
+    assert find_spans("х.у.й")
+    assert find_spans("х-у-й")
 
 
 def test_homoglyph_latin_letters_caught():
     """Латинские похожие буквы — типичный обход простого поиска подстроки. «cyka» —
     ВСЕ 4 буквы имеют прямой маппинг (c→с, y→у, k→к, a→а) = «сука» после нормализации."""
-    assert contains_profanity("cyka")
+    assert find_spans("cyka")
 
 
 def test_leetspeak_digits_caught():
-    assert contains_profanity("cyk@")             # c→с, y→у, k→к, @→а = "сука"
+    assert find_spans("cyk@")             # c→с, y→у, k→к, @→а = "сука"
 
 
 def test_case_insensitive():
@@ -49,29 +49,29 @@ def test_case_insensitive():
 def test_whole_word_roots_do_not_false_positive_on_substrings():
     """Короткие двусмысленные корни («бля»,«сука») — только отдельным словом, не
     подстрокой: «бляха»/«сукно» — обычные русские слова, цензурить их неправильно."""
-    assert not contains_profanity("бляха")
-    assert not contains_profanity("сукно")
-    assert not contains_profanity("сукровица")
+    assert not find_spans("бляха")
+    assert not find_spans("сукно")
+    assert not find_spans("сукровица")
     assert censor("бляха") == "бляха"
 
 
 def test_substring_roots_do_match_inside_longer_words():
     """А вот однозначные корни («хуй», «пизд», «ебат») — подстрокой где угодно,
     т.к. легитимных русских слов с такой подстрокой нет."""
-    assert contains_profanity("похуй")        # "по" + корень "хуй" встык
-    assert contains_profanity("распиздяй")
+    assert find_spans("похуй")        # "по" + корень "хуй" встык
+    assert find_spans("распиздяй")
 
 
 def test_no_false_positive_on_clean_text():
     text = "Привет! Как дела? Сегодня хорошая погода, идём на пару по физике."
-    assert not contains_profanity(text)
+    assert not find_spans(text)
     assert censor(text) == text
 
 
 def test_empty_and_none_safe():
     assert censor("") == ""
     assert find_spans("") == []
-    assert not contains_profanity("")
+    assert not find_spans("")
 
 
 def test_length_preserved_so_message_layout_does_not_shift():
@@ -94,7 +94,7 @@ def test_overlapping_matches_collapse_to_longest_span():
 def test_no_catastrophic_backtracking_on_adversarial_input():
     adversarial = ("х" * 200 + "у" * 200 + "!" * 200) * 3 + "неподходящийсуффикс"
     started = time.monotonic()
-    contains_profanity(adversarial)
+    find_spans(adversarial)
     elapsed = time.monotonic() - started
     assert elapsed < 1.0, f"поиск занял {elapsed:.2f}с — похоже на catastrophic backtracking"
 
@@ -102,7 +102,7 @@ def test_no_catastrophic_backtracking_on_adversarial_input():
 def test_no_catastrophic_backtracking_on_max_length_message():
     adversarial = "хуо" * 1334   # ~4000 символов — реальный потолок _MAX_MSG_CHARS
     started = time.monotonic()
-    contains_profanity(adversarial)
+    find_spans(adversarial)
     elapsed = time.monotonic() - started
     assert elapsed < 1.0
 
@@ -159,10 +159,10 @@ def test_prefix_rule_is_about_the_letter_before_the_root():
     """Правило простое и его стоит закрепить явно: в настоящих формах перед корнем
     стоит гласная или твёрдый знак (конец приставки), в приличных словах — согласная
     из другого корня. «наЕбал» против «выгрЕБАЛ»."""
-    assert contains_profanity("наебал")      # приставка «на»
-    assert contains_profanity("объебал")     # приставка «объ»
-    assert not contains_profanity("выгребал")  # «гр» — чужой корень
-    assert not contains_profanity("колебал")   # «л» — чужой корень
+    assert find_spans("наебал")      # приставка «на»
+    assert find_spans("объебал")     # приставка «объ»
+    assert not find_spans("выгребал")  # «гр» — чужой корень
+    assert not find_spans("колебал")   # «л» — чужой корень
 
 
 # ── Расширение списка (найдено живой проверкой мессенджера) ─────────────────────────
@@ -171,23 +171,23 @@ def test_newly_added_slurs_are_caught():
     этнические и «мягкий» эвфемизм основного корня."""
     for word in ("хер", "елда", "еблан", "гомосек", "гомодрил", "чурка",
                 "нигер", "негр"):
-        assert contains_profanity(word), f"должно цензуриться: {word}"
+        assert find_spans(word), f"должно цензуриться: {word}"
 
 
 def test_word_mode_slurs_do_not_eat_unrelated_words():
     """«хер» словом — «херес»/«херувим» не задеты (тот же принцип, что у «педик»/
     «педикюр» выше)."""
-    assert not contains_profanity("херес")
-    assert not contains_profanity("херувим")
+    assert not find_spans("херес")
+    assert not find_spans("херувим")
 
 
 def test_english_slur_latin_root_is_not_derailed_by_cyrillic_normalization():
     """«nigg» — латиницей, отдельно от кириллической гомоглиф-таблицы: она переводит
     ТОЛЬКО отдельные буквы («a»→«а»), не весь латинский алфавит, а корень без гласной
     на конце не зависит от того, что финальная буква слова превратится в кириллицу."""
-    assert contains_profanity("nigga")
-    assert contains_profanity("nigger")
-    assert contains_profanity("niggers")
+    assert find_spans("nigga")
+    assert find_spans("nigger")
+    assert find_spans("niggers")
     #Растягивание/разрядка работают и для латинского корня — тот же механизм.
-    assert contains_profanity("n-i-g-g-a")
-    assert contains_profanity("niggga")
+    assert find_spans("n-i-g-g-a")
+    assert find_spans("niggga")

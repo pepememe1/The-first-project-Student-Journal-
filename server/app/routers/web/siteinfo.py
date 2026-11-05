@@ -18,7 +18,7 @@ _SERVER_START_TS = _time.time()   #≈ старт процесса (web.py гр�
 
 
 @router.get("/admin/server-info")
-def admin_server_info(request: Request = None,
+def admin_server_info(request: Request,
                       _admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     """Статус сервера/сайта для веб-вкладки «Сервер»: адрес, версия, тип БД, шифрование
     ПДн (152-ФЗ), ГОСТ-бэкенд, кто онлайн, учебный период, аптайм. Только чтение —

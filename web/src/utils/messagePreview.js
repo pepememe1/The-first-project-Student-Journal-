@@ -102,7 +102,7 @@ export function messagePreview(msg, opts = {}) {
   else if (msg.kind === 'image') text = t('messagePreview.image', 'Изображение')
   // ⚠️ Файл — отдельная ветка. Без неё сообщение, состоящее ТОЛЬКО из файла (подпись
   // необязательна), давало в списке чатов ПУСТУЮ строку: тело пустое, а про `kind`
-  // превью не знало. Найдено Полковником 25.08.2026.
+  // превью не знало. Найдено аудитом 25.08.2026.
   else if (msg.kind === 'file') {
     const name = msg.attachment?.name || ''
     text = (msg.body || '').trim() || (name || t('messagePreview.file', 'Файл'))

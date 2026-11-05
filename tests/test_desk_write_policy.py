@@ -99,7 +99,7 @@ def test_journal_write_goes_to_the_outbox(api, as_teacher):
     assert code == 200, grade
     assert desk_outbox.counts("tw")["pending"] == before + 2, (
         "правка журнала легла в копию, но в очередь на бой не встала — ровно дефект F-02")
-    keys = desk_outbox.pending_keys("tw")
+    keys = desk_outbox.mirror_guard("tw")["keys"]
     assert ("lessons", lesson["id"]) in keys and ("grades", grade["id"]) in keys
 
 

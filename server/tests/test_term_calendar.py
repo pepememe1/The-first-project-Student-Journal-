@@ -1,8 +1,9 @@
 """
-test_term_calendar.py — расчёт текущего учебного термина по дате.
+test_term_calendar.py — расчёт текущего учебного термина по дате (app.db.default_term).
 
-Формула ДУБЛИРУЕТСЯ на сервере (server/app/db.default_term) и десктопе
-(data/terms.default_term) — ключи term_grades обязаны совпадать. Тест сверяет ОБЕ.
+До 30.10.2026 тест лежал среди клиентских и сверял с собственной «эталонной» копией
+формулы десктопную data/terms.py (без вызывающих), а серверную функцию не звал вовсе.
+Теперь каждая проверка — вызов продукта при замороженных часах колледжа.
 
 ━━ ИСТОРИЯ ГРАНИЦЫ ЛЕТА (важно не откатить обратно) ━━
 Сначала июль–август относились к ПРОШЕДШЕЙ весне: летом преподаватель готовит сентябрь,
@@ -22,18 +23,21 @@ test_term_calendar.py — расчёт текущего учебного тер�
 не расходится с порталом никогда, а не «с запасом». Дублировать день внутри августа
 (NEW_YEAR_FROM_AUGUST_DAY) с тех пор незачем — сентябрь и так первая осенняя ветка.
 """
-import importlib.util
-import os
 from datetime import datetime, timezone
+
+import pytest
+
+import app  # noqa: F401 — кладёт корень репозитория в путь импорта
+import college_clock
+from app import db
 
 
 def _term(y, m):
-    """Эталонная формула — для табличной проверки по месяцам."""
-    if m >= 9:
-        return f"{y}/{y + 1}", 1
-    if m == 1:
-        return f"{y - 1}/{y}", 1
-    return f"{y - 1}/{y}", 2
+    """Термин продукта на 15-е число месяца по часам колледжа."""
+    moment = datetime(y, m, 15, 4, 0, tzinfo=timezone.utc)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(college_clock, "_utcnow", lambda: moment)
+        return db.default_term()
 
 
 def test_new_year_starts_exactly_on_september():
@@ -67,24 +71,3 @@ def test_full_year_mapping():
     }
     for m, exp in expected.items():
         assert _term(2026, m) == exp, f"месяц {m}"
-
-
-def test_desktop_matches_reference_formula():
-    """Реальная десктопная default_term совпадает с эталонной формулой на текущую дату."""
-    from data import terms
-    now = datetime.now(timezone.utc)
-    assert terms.default_term() == _term(now.year, now.month)
-
-
-def test_server_matches_desktop():
-    """Сервер и десктоп дают одинаковый термин — иначе ключи term_grades разъедутся."""
-    from data import terms
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    path = os.path.join(root, "server", "app", "db.py")
-    #server/app/db.py тянет пакетные импорты — грузить целиком тут дорого и хрупко,
-    #поэтому сверяем через общую формулу: обе реализации обязаны ей соответствовать.
-    assert os.path.isfile(path), "серверная копия формулы должна существовать"
-    spec = importlib.util.spec_from_file_location("server_db", path)
-    assert spec is not None
-    now = datetime.now(timezone.utc)
-    assert terms.default_term() == _term(now.year, now.month)

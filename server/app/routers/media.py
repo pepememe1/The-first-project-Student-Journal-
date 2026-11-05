@@ -40,7 +40,7 @@ def avatar(request: Request, k: str = "", i: str = "", v: str = "", s: str = "",
         u = db.get(User, i)
         if u is None or u.deleted:
             return _gone()
-        prefs = u.prefs if isinstance(u.prefs, dict) else {}
+        prefs: dict = u.prefs if isinstance(u.prefs, dict) else {}
         value = prefs.get("avatar") or ""
     elif k in ("m", "d"):
         #Сообщение-изображение. «m» — для участников: удалённое у всех — 404, «удалил»

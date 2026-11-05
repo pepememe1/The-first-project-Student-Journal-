@@ -461,7 +461,7 @@ def tree(server: dict, path: str) -> dict:
            f"| cut -f1)\" \"$f\"; else printf 'f\\t%s\\t%s\\n' "
            f"\"$(stat -c%s \"$f\" 2>/dev/null)\" \"$f\"; fi; done")
     res = run(server, cmd, timeout=90)
-    items = []
+    items: list[dict] = []
     for line in (res["out"] or "").splitlines():
         parts = line.split("\t")
         if len(parts) != 3:

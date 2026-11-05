@@ -28,8 +28,8 @@ import java.util.TimeZone;
  * остаются верными сколько угодно долго без единого запроса.
  *
  * ━━ ЧЁТНОСТЬ НЕДЕЛИ ━━
- * Порт `schedule_web.current_week_parity` / `schedule/store.py` — ОДНА И ТА ЖЕ
- * арифметика, третьей копии правила заводить нельзя. Согласованность держит контракт
+ * Порт `schedule_web.current_week_parity` — ОДНА И ТА ЖЕ арифметика, третьей копии
+ * правила заводить нельзя. Согласованность держит контракт
  * `docs/contracts/week-parity-cases.json`: те же даты проверяет питоновский тест и
  * джавовый (app/src/test/.../WeekParityContractTest.java).
  */
@@ -89,8 +89,8 @@ final class ScheduleWidgetData {
     /**
      * 1 (I неделя) / 2 (II неделя).
      *
-     * Порт `schedule_web.current_week_parity` / `schedule/store.py` — третья копия
-     * одной арифметики, и другого пути нет: виджет считает неделю сам, спросить ему
+     * Порт `schedule_web.current_week_parity` — вторая копия одной арифметики, и
+     * другого пути нет: виджет считает неделю сам, спросить ему
      * не у кого. Согласованность держит `docs/contracts/week-parity-cases.json`.
      *
      * 🔥 ИСПРАВЛЕНО 31.08.2026: считаем от начала УЧЕБНОГО года, как портал, а не

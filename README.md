@@ -545,8 +545,8 @@ cd web/android && ./gradlew :app:testDebugUnitTest   # Android, устройст
 | `sync/sync_runner.py` | Фоновый поток синхронизации; сброс всего, что привязано к прежнему человеку, при смене пользователя |
 | `sync/verifier.py` | «Сверщик»: только читает и проверяет, что локальная копия совпадает с сервером |
 | `archive/` | Код, выведенный из продукта: прежний движок синка `sync_engine.py` (с 25.09.2026), база знаний модерации и другое. Не исполняется; вернуть импорт не даёт тест |
-| `schedule/parser.py` | Парсер `portal.esstu.ru` на stdlib (без BeautifulSoup — чистые лицензии), пять категорий, два формата страницы |
-| `schedule/store.py`, `schedule/model.py`, `schedule/reminders.py`, `schedule/overrides.py`, `schedule/conflicts.py` | Зашифрованный кэш по категориям, модель, напоминания, правки поверх портала, накладки |
+| `schedule/parser.py` | Парсер `portal.esstu.ru` на stdlib (без BeautifulSoup — чистые лицензии), четыре категории, два формата страницы |
+| `schedule/model.py` | Модель расписания (снимок, группа, занятие). Клиентский слой прежнего экрана (кэш, правки, напоминания, накладки) — в `archive/schedule/` с 30.10.2026 |
 | `assets/` (`emotions/`, `animations/`, `fonts/`, `specialties/`) | Исходники арта маскота (30 эмоций + анимации) и шрифтов. Человеку они приезжают из `web/public` — эти папки в релизный .exe не входят |
 | `tools/` | `build_mascot_anim.py` (ролики → WebP), `build_android_icons.py`, `build_web_fonts.py`, `make_desktop_patch.py`, `publish_desktop_update.sh`, `graph_rebuild.py` и `graph_api_bridge.py` (карта связей репозитория) |
 | `tests/` | Клиентские тесты (`pytest` из корня) |

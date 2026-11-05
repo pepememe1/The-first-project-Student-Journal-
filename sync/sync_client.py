@@ -143,8 +143,8 @@ class SyncClient:
                 #login/refresh безопасны), но НЕ для остальных: `create_event`,
                 #`approve_registration`, `create_parent`, `create_parent_link` (методы
                 #нативной админки, 30.09.2026 перенесены в archive/fragments) при
-                #повторе создавали ВТОРУЮ запись. Правило остаётся для любого нового POST. Блип сети на такой отправке давал бы
-                #дубль заявки или родителя — молча, потому что оба запроса «успешны».
+                #повторе создавали ВТОРУЮ запись: блип сети давал дубль заявки или родителя —
+                #молча, потому что оба запроса «успешны». Правило остаётся для любого нового POST.
                 #Идемпотентные вызовы просят повтор явно: `_req(..., retry_post=True)`.
                 allowed_methods=(frozenset(["GET", "PUT", "DELETE", "HEAD", "OPTIONS",
                                             "POST"]) if retry_post else
@@ -185,8 +185,9 @@ class SyncClient:
             dev = app_settings.get_device_id()
             if dev:
                 h["X-Device-Id"] = dev
-        except Exception:
-            pass
+        except Exception as e:
+            #Без заголовка бой ответит 403 «устройство не одобрено» — причина должна быть в логе.
+            _log.warning(f"[sync] id устройства не прочитан, X-Device-Id не отправлен: {e}")
         #Выпуск программы — для раздела «Сессии» и обязательного обновления (client_app).
         import desktop_update
         h["X-Gb-App"] = "exe/" + desktop_update.release_number()

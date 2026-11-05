@@ -172,7 +172,7 @@ def test_student_asking_about_another_student_gets_a_refusal_not_his_own_data(wo
 
 
 def test_grade_target_about_another_student_is_a_refusal(world):
-    """Находка Полковника 21.10.2026: «сколько нужно до пятёрки» с чужой фамилией отдавал
+    """Находка аудита 21.10.2026: «сколько нужно до пятёрки» с чужой фамилией отдавал
     СВОЙ расчёт так, будто это про другого студента."""
     own = _ask(world, "student", "что нужно до пятёрки")["text"]
     a = _ask(world, "student", "что нужно до пятёрки Алексеевой")

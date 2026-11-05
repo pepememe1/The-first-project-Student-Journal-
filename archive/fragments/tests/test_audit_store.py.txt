@@ -1,0 +1,26 @@
+Тесты, вынесенные из tests/test_audit_store.py 30.10.2026 вместе с защитой от перебора
+программы и read_events (archive/fragments/data/audit.py.txt). Вернуть — вместе с кодом;
+остальные тесты журнала читают его прямо из хранилища.
+
+# ── из tests/test_audit_store.py: test_throttle_persists (строки 55–65 до переноса) ──
+def test_throttle_persists(fresh_db):
+    """Состояние блокировок хранится в БД и читается обратно."""
+    login = "bruteforce"
+    for _ in range(audit.MAX_FAILS):
+        audit.register_failure(login)
+    locked, left = audit.is_locked(login)
+    assert locked and left > 0
+    #успешный вход сбрасывает счётчик
+    audit.register_success(login)
+    locked2, _ = audit.is_locked(login)
+    assert not locked2
+
+# ── из tests/test_audit_store.py: часть test_migration_imports_and_removes_legacy про
+# login_throttle.json (строки 71, 74–75, 82–85 до переноса) ──
+    legacy_throttle = app_paths.data_file("login_throttle.json")
+    with open(legacy_throttle, "w", encoding="utf-8") as f:
+        json.dump({"olduser": {"fails": 2, "locked_until": 0.0}}, f)
+    assert not os.path.exists(legacy_throttle)
+    #перенесённый троттлинг доступен
+    data = audit._load_throttle()
+    assert "olduser" in data

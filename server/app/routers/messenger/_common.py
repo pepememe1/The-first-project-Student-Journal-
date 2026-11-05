@@ -110,8 +110,8 @@ class _WSManager:
             return
         try:
             asyncio.run_coroutine_threadsafe(self.send_users(list(uids), data), loop)
-        except Exception:
-            pass
+        except Exception as e:
+            _hook_log.warning("сокеты: сигнал не запланирован: %s", e)
 
     def _participant_ids_for_broadcast(self, conv_id: str):
         """Получатели чужого сигнала. Своя сессия БД: потребитель живёт в фоне, и брать
@@ -196,8 +196,9 @@ class _WSManager:
             return
         try:
             asyncio.run_coroutine_threadsafe(self.close_user(uid), loop)
-        except Exception:
-            pass
+        except Exception as e:
+            #Отозванная сессия держала бы сокет до своего отвала — это надо видеть.
+            _hook_log.warning("сокеты: закрытие сокетов отозванной сессии не запланировано: %s", e)
 
 
 ws_manager = _WSManager()
@@ -220,11 +221,12 @@ def _broadcast(db: Session, conv_id: str, kind: str = "changed"):
     случайный идентификатор. Тело сообщения, ФИО и логины через общее хранилище не
     едут — Redis обработку ПДн мы не поручали.
     """
+    #В журнал — только тип ошибки: текст ошибки базы несёт параметры запроса.
     try:
         ws_manager.emit_users(_participant_ids(db, conv_id),
                               {"type": kind, "conversation_id": conv_id})
-    except Exception:
-        pass
+    except Exception as e:
+        _hook_log.warning("беседа: сигнал участникам не отправлен (%s)", type(e).__name__)
     try:
         if shared_state.available():
             shared_state.stream_append("messenger:broadcast", {
@@ -233,8 +235,8 @@ def _broadcast(db: Session, conv_id: str, kind: str = "changed"):
                 "origin": ws_manager._process_id,
                 "event_id": uuid4().hex,
             }, maxlen=500)
-    except Exception:
-        pass
+    except Exception as e:
+        _hook_log.warning("беседа: сигнал другим процессам не отправлен (%s)", type(e).__name__)
 
 
 def _notify_recipients(db: Session, conv: Conversation, sender: User, skip_ids: set = None):
@@ -265,8 +267,8 @@ def _notify_recipients(db: Session, conv: Conversation, sender: User, skip_ids: 
                 continue                     #активному в приложении пуш не нужен
             rustore_push.notify_login(db, u.login, title, body,
                                       {"type": "message", "conversation_id": conv.id})
-    except Exception:
-        pass
+    except Exception as e:
+        _hook_log.warning("беседа: пуш о новом сообщении не отправлен (%s)", type(e).__name__)
 
 
 def _notify_loud_mentions(db: Session, conv: Conversation, sender: User, mentions: list) -> None:

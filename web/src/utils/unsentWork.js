@@ -65,7 +65,7 @@ export function unsentMessageParts(summary) {
  * Любая другая беда своего же локального сервера (5xx) — «не знаем», а не «всё ушло».
  */
 export async function readDeskStatus(fetchImpl = globalThis.fetch, waitMs = FLUSH_WAIT_MS) {
-  //⚠️ Со СРОКОМ (второй заход Полковника, 26.09.2026): локальный сервер, занятый
+  //⚠️ Со СРОКОМ (второй заход аудита, 26.09.2026): локальный сервер, занятый
   //долгой операцией, иначе держал бы кнопку «Выйти» бесконечно. Не ответил вовремя —
   //«не знаем», и человек получает вопрос, а не зависший экран.
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null

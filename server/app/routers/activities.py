@@ -174,8 +174,9 @@ def _emit(db: Session, conv_id: str, data: dict) -> None:
     try:
         from .messenger import ws_manager, _participant_ids
         ws_manager.emit_users(_participant_ids(db, conv_id), data)
-    except Exception:
-        pass
+    except Exception as e:
+        #Только тип: текст ошибки базы несёт параметры запроса.
+        _hook_log.warning("активность: кадр участникам не отправлен (%s)", type(e).__name__)
 
 
 def _emit_to(user_ids: list, data: dict) -> None:
@@ -186,8 +187,8 @@ def _emit_to(user_ids: list, data: dict) -> None:
     try:
         from .messenger import ws_manager
         ws_manager.emit_users(user_ids, data)
-    except Exception:
-        pass
+    except Exception as e:
+        _hook_log.warning("активность: кадр адресатам не отправлен: %s", e)
 
 
 def _emit_host_progress(db: Session, a: Activity) -> None:
@@ -702,7 +703,7 @@ def start_activity(payload: dict = Body(...), request: Request = None,
         #Чужую доску не подхватываем: артефакт ищется В ЭТОЙ беседе, иначе id из другой
         #группы дал бы её содержимое людям, которые к ней отношения не имеют.
         if src is not None:
-            #🔥 Санируем ТОЖЕ (найдено разбором Полковника 18.08.2026). Артефакт мог быть
+            #🔥 Санируем ТОЖЕ (найдено разбором аудита 18.08.2026). Артефакт мог быть
             #сохранён ДО появления проверки размера, то есть содержать штрихи любого объёма
             #и в любом числе. Без этой строки потолок памяти на доску (20000 x 4 КБ) не
             #действовал вовсе: старую доску достаточно было «продолжить». Хуже того,
@@ -1660,7 +1661,7 @@ def submit_quiz(activity_id: str, payload: dict = Body(...),
     формально не покидал его ни разу.
     ⚠️ Ровно поэтому в соревновании повтор отвергается 409 (`contest_answer`), а здесь —
     идемпотентный возврат: сетевой ретрай шлёт ТЕ ЖЕ ответы и обязан получить свой
-    результат, а не ошибку. Найдено разбором Полковника, 15.08.2026.
+    результат, а не ошибку. Найдено разбором аудита, 15.08.2026.
     """
     _throttle("answer", user)
     a = _require_running(_require_activity_participant(db, activity_id, user))
@@ -1891,7 +1892,7 @@ def activity_item_analysis(activity_id: str, user: User = Depends(get_current_us
     пофамильно здесь ничего не отдаётся — только цифры по вопросам. Только викторина:
     в соревновании баллы зависят от скорости, и корреляция мерила бы реакцию, а не знание."""
     import estimators
-    #Администратор видит разбор и вне беседы (21.10.2026, Полковник): это цифры по вопросам
+    #Администратор видит разбор и вне беседы (21.10.2026, аудит): это цифры по вопросам
     #теста без единой фамилии, а проверить ключ ему может понадобиться по жалобе студента.
     a = (_activity(db, activity_id) if user.role == "admin"
          else _require_activity_participant(db, activity_id, user))

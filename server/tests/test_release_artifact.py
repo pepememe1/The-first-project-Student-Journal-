@@ -67,7 +67,7 @@ def test_the_desktop_half_never_travels_to_the_production_server():
 
     🔥 Не гипотетическая осторожность: первая версия сборщика обходила импорты
     транзитивно и «всех подряд», и `data/`, `sync/`, `desktop/` попали в список —
-    через ЛЕНИВЫЕ импорты в `schedule/overrides.py`, которые на сервере не
+    через ЛЕНИВЫЕ импорты в `schedule/overrides.py` (в архиве с 30.10.2026), которые на сервере не
     исполняются никогда. Артефакт привёз бы на прод ровно то, чего там быть не
     должно, причём молча и с самыми добрыми намерениями.
     """
@@ -87,7 +87,6 @@ def test_the_desktop_half_never_travels_to_the_production_server():
     "desktop_update", # версия и манифест обновлений
     "schedule",       # парсер портала
     "teacher_match",  # сопоставление ФИО преподавателей (28.08.2026)
-    "log",            # его нет в рукописном списке CLAUDE.md §8.1
 ])
 def test_known_shared_modules_are_shipped(module):
     """Обратный ход: если обход сломается, список опустеет и это будет ВИДНО.
@@ -142,7 +141,7 @@ def test_forbidden_names_and_private_keys_are_recognised(tmp_path):
         (str(plain), "root/PILOT.md"), (str(plain), "root/.env.bak-2026-09-05"),
         (str(plain), "webdist/GB_DB_KEY.txt"), (str(plain), "app/x.sqlite3"),
         #Имена, которые люди дают копиям, — их пропускала первая версия ворот (второй
-        #заход Полковника, 26.09.2026): проверялось только окончание имени.
+        #заход аудита, 26.09.2026): проверялось только окончание имени.
         (str(plain), "app/gradebook_server.db.bak"), (str(plain), "app/gradebook_server.db-journal"),
         (str(plain), "app/prod.env.bak"), (str(plain), "app/backup_2026.zip"),
         (str(plain), "app/dump.sql"), (str(plain), "app/gradebook_server.db.20260926"),

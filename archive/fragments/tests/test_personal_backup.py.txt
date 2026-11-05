@@ -1,0 +1,17 @@
+Тест, вынесенный из tests/test_personal_backup.py 30.10.2026 вместе с DBManager.restore и
+list_backups (archive/fragments/data/core.py.txt): восстановления служебной базы из копии
+в продукте нет, подхватить личную копию «не в тот файл» больше нечему.
+
+# ── из tests/test_personal_backup.py (строки 87–98 до переноса) ──
+def test_snapshot_does_not_show_up_in_the_sync_database_restore(api):
+    """Восстановление `DBManager.restore` кладёт выбранный файл на место базы
+    синхронизации — личная копия там была бы восстановлена не в тот файл."""
+    writer = _make_copy(api, "pb_3", ["x"])
+    try:
+        snap = api.backup_personal_copy("pb_3")
+    finally:
+        writer.close()
+    assert snap
+    from data.core import DBManager
+    listed = " ".join(str(b) for b in DBManager.list_backups())
+    assert os.path.basename(snap) not in listed, "снимок личной копии попал в список восстановления"

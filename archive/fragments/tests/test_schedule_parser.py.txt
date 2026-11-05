@@ -1,0 +1,16 @@
+Тест, вынесенный из tests/test_schedule_parser.py 30.10.2026 вместе с archive/schedule/store.py
+(current_week_parity и week_label жили там). Живая чётность недели — у сервера,
+server/app/schedule_web.py, её держат серверные тесты расписания.
+
+# ── из tests/test_schedule_parser.py (строки 171–181 до переноса) ──
+def test_week_parity_replicates_portal():
+    """Чётность недели совпадает с формулой портального week()."""
+    #1 января — numberOfDays=0; результат зависит от дня недели года.
+    #Проверяем стабильность и диапазон значений, плюс конкретные эталоны.
+    assert current_week_parity(date(2025, 9, 1)) in (1, 2)
+    #Соседние недели чередуются: parity на +7 дней должен инвертироваться.
+    d = date(2025, 9, 1)
+    from datetime import timedelta
+    assert current_week_parity(d) != current_week_parity(d + timedelta(days=7))
+    assert week_label(1) == "I неделя"
+    assert week_label(2) == "II неделя"

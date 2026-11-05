@@ -32,11 +32,6 @@ from dataclasses import dataclass, field, asdict
 _SUBGROUP_TAG_RE = re.compile(r"\s*-\s*\d+\s*п/г\s*$", re.IGNORECASE)
 
 
-def is_subgroup_tagged(subject: str) -> bool:
-    """True, если строка несёт метку подгруппы («…- 1 п/г»)."""
-    return bool(_SUBGROUP_TAG_RE.search(subject))
-
-
 def strip_subgroup_tag(subject: str) -> str:
     """Снимает суффикс «- N п/г», возвращая канонический предмет. Публичная —
     переиспользуется сервером (webdata.py) при чтении УЖЕ сохранённого
@@ -182,9 +177,6 @@ class Snapshot:
     def teachers(self) -> list:
         return sorted(self.teacher_index.keys())
 
-    def group_names(self) -> list:
-        return sorted(self.groups.keys())
-
     def to_dict(self) -> dict:
         return {
             "updated_at": self.updated_at,
@@ -204,7 +196,7 @@ class Snapshot:
     def from_dict(d: dict) -> Snapshot:
         groups = {name: GroupSchedule.from_dict(g)
                   for name, g in (d.get("groups") or {}).items()}
-        tindex = {}
+        tindex: dict = {}
         for t, weeks in (d.get("teacher_index") or {}).items():
             tindex[t] = {}
             for w, days in weeks.items():

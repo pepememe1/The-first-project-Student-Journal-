@@ -55,6 +55,7 @@ import logging
 import os
 import threading
 import time
+from typing import cast
 
 #Логгер берём как соседи (`audit.py`): корневой `log.py` — десктопный, и тянуть его в
 #серверный модуль значило бы завести зависимость сервера от клиентской половины.
@@ -340,7 +341,8 @@ class _RedisBackend:
 
     def stream_read(self, channel: str, after: int = 0, limit: int = 500) -> list:
         raw = self._r.zrangebyscore(channel, "(%d" % after, "+inf", start=0, num=limit)
-        return [json.loads(x) for x in raw]
+        #Без withscores Redis отдаёт только сами значения; в аннотациях клиента это не видно.
+        return [json.loads(x) for x in cast("list[bytes | str]", raw)]
 
     def purge(self) -> int:
         """У Redis срок хранения — его собственная забота, чистить нечего.
@@ -442,7 +444,7 @@ def reset_for_tests() -> None:
         _backend = None
         _degraded = False
         _warned = False
-        _fallback.__init__()
+        type(_fallback).__init__(_fallback)
 
 
 # ─────────────────────────────────────────────────────────────────────────────────────

@@ -84,20 +84,6 @@ def test_without_a_device_key_no_snapshot_is_written(api, monkeypatch):
     assert after == before, "без ключа на диск лёг снимок"
 
 
-def test_snapshot_does_not_show_up_in_the_sync_database_restore(api):
-    """Восстановление `DBManager.restore` кладёт выбранный файл на место базы
-    синхронизации — личная копия там была бы восстановлена не в тот файл."""
-    writer = _make_copy(api, "pb_3", ["x"])
-    try:
-        snap = api.backup_personal_copy("pb_3")
-    finally:
-        writer.close()
-    assert snap
-    from data.core import DBManager
-    listed = " ".join(str(b) for b in DBManager.list_backups())
-    assert os.path.basename(snap) not in listed, "снимок личной копии попал в список восстановления"
-
-
 def test_ten_snapshots_per_person_and_others_are_left_alone(api):
     writer = _make_copy(api, "pb_4", ["x"])
     writer.close()

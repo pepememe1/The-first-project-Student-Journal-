@@ -1,0 +1,14 @@
+{
+  // Поиск мёртвого кода сайта: файлы, экспорты и зависимости, которые никто не использует.
+  // Запуск — `npm run knip` (он же шаг CI). Разовая выборка «что живёт только ради тестов» —
+  // `npx knip --production`. Входную точку приложения (index.html → src/main.js) knip
+  // находит сам через плагин Vite; android/, dist/ и public/ в project не входят.
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  // Тесты — такие же входные точки, как приложение: экспорт, нужный только тесту, не мёртвый.
+  "entry": ["tests/**/*.test.mjs", "build/*.js"],
+  "project": ["src/**/*.{js,vue,css}", "tests/**/*.mjs", "build/**/*.js"],
+  // Зовётся командой `npx cap sync`, импорта нет.
+  "ignoreDependencies": ["@capacitor/cli"],
+  // Экспорт, которым пользуется сам файл, не мёртв: снять `export` — шум в истории без пользы.
+  "ignoreExportsUsedInFile": true
+}

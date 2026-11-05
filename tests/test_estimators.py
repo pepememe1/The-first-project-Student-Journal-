@@ -29,21 +29,22 @@ def test_wilson_orders_by_evidence_not_by_raw_share():
     """Ради этого формулу и взяли: по голой доле «2 из 2» выше «57 из 60», по нижней
     границе — наоборот. Обратный ход: голая доля даёт неверный порядок."""
     assert 2 / 2 > 57 / 60
-    assert E.wilson_lower(57, 60) > E.wilson_lower(2, 2)
+    assert E.wilson_interval(57, 60)[0] > E.wilson_interval(2, 2)[0]
 
 
 def test_wilson_degenerate_inputs():
     assert E.wilson_interval(0, 0) == (0.0, 1.0)
-    assert E.wilson_lower(0, 10) == 0.0
+    assert E.wilson_interval(0, 10)[0] == 0.0
     assert E.wilson_interval(15, 10)[1] == pytest.approx(1.0)   # k > n — обрезается
 
 
 # ── Лаплас и сглаживание ────────────────────────────────────────────────────────────
 
-def test_laplace_rule_of_succession():
-    assert E.laplace_rate(1, 1) == pytest.approx(2 / 3)
-    assert E.laplace_rate(0, 1) == pytest.approx(1 / 3)
-    assert E.laplace_rate(0, 0) == pytest.approx(0.5)
+def test_laplace_rule_of_succession_is_shrunk_share_with_half_and_two():
+    """Правило следования Лапласа: после одной удачи из одной — 2/3, а не 100 %."""
+    assert E.shrunk_share(1, 1, prior_share=0.5, prior_weight=2) == pytest.approx(2 / 3)
+    assert E.shrunk_share(0, 1, prior_share=0.5, prior_weight=2) == pytest.approx(1 / 3)
+    assert E.shrunk_share(0, 0, prior_share=0.5, prior_weight=2) == pytest.approx(0.5)
 
 
 def test_shrunk_share_pulls_small_samples_only():

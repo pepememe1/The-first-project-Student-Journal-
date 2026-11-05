@@ -54,6 +54,7 @@ def test_public_week_reports_the_college_date(client, monkeypatch):
 @pytest.mark.parametrize("utc, term", [
     (datetime(2030, 8, 31, 16, 30, tzinfo=timezone.utc), ("2030/2031", 1)),   #1 сен 00:30 Иркутск
     (datetime(2030, 8, 31, 15, 30, tzinfo=timezone.utc), ("2029/2030", 2)),   #31 авг 23:30 Иркутск
+    (datetime(2031, 1, 31, 16, 30, tzinfo=timezone.utc), ("2030/2031", 2)),   #1 фев 00:30 Иркутск
 ])
 def test_new_academic_year_starts_at_college_midnight(monkeypatch, utc, term):
     from app import db

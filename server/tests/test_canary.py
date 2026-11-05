@@ -280,7 +280,7 @@ def test_canary_module_has_no_sleep_or_network():
 
 
 def test_a_trusted_address_is_not_banned_but_IS_recorded(client, monkeypatch):
-    """🔥 ДЕТЕКТОР НЕ ИМЕЕТ ПРАВА БЫТЬ СЛЕПЫМ К ИНСАЙДЕРУ (нашёл Полковник, 05.09.2026).
+    """🔥 ДЕТЕКТОР НЕ ИМЕЕТ ПРАВА БЫТЬ СЛЕПЫМ К ИНСАЙДЕРУ (нашёл аудит 05.09.2026).
 
     Запись стояла ВНУТРИ `if throttle.ban_ip(...)`, а `ban_ip` возвращает False для
     доверенного адреса. В белом списке у нас сеть колледжа — один NAT (иначе первый же
@@ -351,7 +351,7 @@ def test_a_scanner_does_not_flood_the_security_log(client, monkeypatch):
 def test_the_live_console_still_shows_where_it_came_from(client, monkeypatch):
     """Живой мониторинг администратора обязан показывать источник.
 
-    Нашёл Полковник: «починив» ПДн, я передал в `audit.log` пустой `ip`, а тот дублирует
+    Нашёл аудит: «починив» ПДн, я передал в `audit.log` пустой `ip`, а тот дублирует
     запись в живую консоль (`events.record(..., ip=ip)`). Админ видел «canary.hit /.env»
     без единого признака источника и не мог сказать, один это сканер или десять. До
     правки там был настоящий адрес — то есть починка ПДн молча отняла полезное.

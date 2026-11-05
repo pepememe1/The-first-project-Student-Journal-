@@ -481,7 +481,7 @@ def test_interrupted_restore_pass_keeps_the_original_value(copy):
 
 
 def test_a_stale_copy_is_not_mistaken_for_a_loss(copy):
-    """Полковник, 21.10.2026: ноутбук отстал, а бой восстановили из снимка, где строка
+    """Аудит 21.10.2026: ноутбук отстал, а бой восстановили из снимка, где строка
     НОВЕЕ копии. Это не потеря — в карантин нельзя, иначе «Вернуть» предложит устаревшее
     поверх чужой работы."""
     restored = _restored_after(("2", "4"), ("2", "4", "4", "5"))      #копия «4»@2, бой «5»@4
@@ -491,7 +491,7 @@ def test_a_stale_copy_is_not_mistaken_for_a_loss(copy):
 
 
 def test_second_restore_keeps_its_own_original_while_the_first_is_undecided(copy):
-    """Полковник: неразобранная запись первого восстановления не глушит снимок второго."""
+    """Аудит: неразобранная запись первого восстановления не глушит снимок второго."""
     restored = _restored_after(("2", "3", "4", "4", "5"), ("2", "3"))
     local_mirror.mirror_once(client=restored)
     assert [q["row"]["grade"] for q in desk_outbox.quarantined("t1")] == ["5"]

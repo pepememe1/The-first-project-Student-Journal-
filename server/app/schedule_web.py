@@ -20,6 +20,7 @@ import sys
 import time
 import math
 import threading
+from typing import Any
 from datetime import date
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -34,7 +35,7 @@ _groups: dict = {}                   # category -> {name: {"ts": float, "data": 
 
 def _parser():
     """Ленивый импорт парсера (изолирует возможные сбои импорта от старта сервера)."""
-    from schedule import parser  # noqa: E402  (schedule/__init__ импортит только math/datetime/model)
+    from schedule import parser  # noqa: E402
     return parser
 
 
@@ -53,9 +54,12 @@ def categories() -> list:
 
 
 def _academic_week_start(d: date) -> date:
-    """Понедельник первой учебной недели полугодия — перенос `getReferenceDate()`
-    портала. Полное объяснение правила (включая асимметрию «будни назад, выходные
-    вперёд») — в докстринге `schedule/store.py::academic_week_start`."""
+    """Понедельник первой учебной недели полугодия — дословный перенос
+    `getReferenceDate()` из `portal.esstu.ru/menu.htm`. От 1 сентября отсчёт идёт с
+    понедельника: 1 сентября в понедельник — оно само; во вторник…пятницу — предыдущий
+    понедельник; в субботу — 3 сентября; в воскресенье — 2 сентября. Асимметрия «будни
+    назад, выходные вперёд» — правило портала, расходиться с ним нельзя."""
+    # Январь–июль — весеннее полугодие, его точка отсчёта в прошлом учебном году.
     ref_year = d.year - 1 if d.month <= 7 else d.year
     first_sep = date(ref_year, 9, 1)
     dow = (first_sep.weekday() + 1) % 7          # JS getDay(): Вс=0, Пн=1 … Сб=6
@@ -69,19 +73,15 @@ def _academic_week_start(d: date) -> date:
 
 
 def current_week_parity(d: date | None = None) -> int:
-    """1 (I неделя) / 2 (II неделя) — тот же расчёт, что в schedule/store.py.
+    """1 (I неделя) / 2 (II неделя) — как `getWeekNum()` портала (`menu.htm`).
 
-    🔥 ИСПРАВЛЕНО (31.08.2026): считаем от начала УЧЕБНОГО года, как портал, а не
-    «номер недели с 1 января». Прежняя формула разошлась с порталом ровно на неделю
-    (у нас II, у портала I), и студент видел расписание чужой недели. Разбор, ссылка
-    на исходник портала (`portal.esstu.ru/menu.htm`) и объяснение обеих веток — в
-    докстринге `schedule/store.py::current_week_parity`.
-
-    ⚠️ ЗДЕСЬ КОПИЯ, А НЕ ИМПОРТ, и это осознанно: `schedule/store.py` десктопный,
-    тянет `log`, `data_store` и `core.DBManager`, а на сервере их нет — когда store
-    однажды подтянулся сюда импортом, снимок расписания для сайта не собирался
-    ВООБЩЕ (держит `tests/test_schedule_pkg_server_safe.py`). Согласованность копий
-    держит контракт `docs/contracts/week-parity-cases.json` (Python ↔ Java-виджет).
+    Считаем от начала учебного года (`_academic_week_start`), а не «номер недели с
+    1 января»: та формула расходилась с порталом на неделю, и студент видел расписание
+    чужой недели (исправлено 31.08.2026). diff = (дата − точка) / 7; при diff >= 0
+    чётный trunc(diff) — I неделя. Ветка для дат до точки отсчёта у портала своя и
+    несимметричная, переносим как есть: выпрямив её, разойдёмся с порталом на первой
+    учебной неделе. Зеркало в Java-виджете сверяет контракт
+    `docs/contracts/week-parity-cases.json`.
     """
     #Без даты — СЕГОДНЯ В КОЛЛЕДЖЕ, а не на машине: бой живёт по Москве, и с 00:00 до
     #05:00 по Улан-Удэ `date.today()` отдавал вчерашнее число (15.10.2026).
@@ -415,7 +415,7 @@ def teacher_weeks(snap, name: str) -> dict | None:
     weeks = (snap.teacher_index or {}).get(name)
     if not weeks:
         return None
-    out = {}
+    out: dict = {}
     for w, days in weeks.items():
         out[str(w)] = {}
         for d, entries in days.items():
@@ -598,7 +598,7 @@ def use_disk_cache(load, save, drop) -> int:
                 d = load(_disk_name(cat, part))
                 if not isinstance(d, dict) or d.get("v") != 1:
                     continue
-                obj = d.get("data")
+                obj: Any = d.get("data")
                 if part == "groups":
                     items = {n: g for n, g in (obj or {}).items()
                              if now - float(g.get("ts") or 0) < DISK_MAX_AGE_S}

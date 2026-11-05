@@ -33,6 +33,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from typing import Any, cast
 
 OSV_BATCH = "https://api.osv.dev/v1/querybatch"
 OSV_QUERY = "https://api.osv.dev/v1/query"
@@ -56,7 +57,8 @@ def _vkey(v: str):
     try:
         from packaging.version import Version
     except ImportError:      # pragma: no cover — packaging внутри pip есть всегда
-        from pip._vendor.packaging.version import Version
+        from pip._vendor.packaging.version import Version as PipVersion
+        return PipVersion(v)
     return Version(v)
 
 
@@ -73,7 +75,8 @@ def installed() -> dict:
     from importlib import metadata
     out = {}
     for d in metadata.distributions():
-        name = d.metadata.get("Name") or ""
+        #В типах PackageMetadata нет .get, хотя на деле это email.message.Message.
+        name = cast(Any, d.metadata).get("Name") or ""
         if name:
             out[canon(name)] = d.version
     return out

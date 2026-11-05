@@ -141,7 +141,7 @@ def test_archive_hides_course_from_student(client):
 
 
 def test_groupless_student_does_not_see_groupless_course(client):
-    # Находка Полковника: курс админа без группы не должен утечь студенту без группы ('' == '').
+    # Находка аудита: курс админа без группы не должен утечь студенту без группы ('' == '').
     admin = make_admin(client)
     cid = client.post("/web/courses", json={"title": "Без группы", "subject": "", "group_name": ""},
                       headers=admin).json()["id"]

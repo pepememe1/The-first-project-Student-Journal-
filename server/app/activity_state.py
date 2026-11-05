@@ -49,7 +49,7 @@ class _Live:
         self.touched_at = time.monotonic()
 
 
-def start(activity_id: str, kind: str, payload: dict = None) -> dict:
+def start(activity_id: str, kind: str, payload: dict | None = None) -> dict:
     """Завести состояние. Повторный вызов ПЕРЕЗАПИСЫВАЕТ — активность стартует один раз,
     и если строка тут осталась от прошлой с тем же id, она заведомо мусор."""
     with _LOCK:

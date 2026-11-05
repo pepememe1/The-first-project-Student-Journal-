@@ -201,7 +201,7 @@ async function toggleSplit(on, box) {
     if (!on) toast.success(locale.t('curatorView.splitDisabled', 'Раздельное обучение выключено'))
   } catch (e) {
     //Сервер не принял — флажок как был: `:checked` привязан к состоянию сервера, и раз оно
-    //не изменилось, Vue сам отметку не вернёт (Полковник 23.10.2026).
+    //не изменилось, Vue сам отметку не вернёт (аудит 23.10.2026).
     if (box) box.checked = !on
     toast.error(e?.response?.data?.detail || locale.t('curatorView.splitToggleFailed', 'Не удалось изменить'))
   }

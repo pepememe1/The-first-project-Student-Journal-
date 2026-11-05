@@ -1,15 +1,17 @@
 """
-security.py (бэкенд) — Хеширование паролей и JWT-токены.
+security.py (бэкенд) — хеширование паролей и JWT-токены. Единственная реализация хеша
+в продукте: программа проверяет пароль по своей копии базы этим же кодом
+(desktop/local_api.py::_try_local_login).
 
-Формат хеша и алгоритм ПОЛНОСТЬЮ СОВПАДАЮТ с десктопом (security.py):
-    hybrid_sha512_gost512$<sha_iters>-<gost_iters>$<salt_hex>$<hash_hex>
-Поэтому хеши, созданные в проге, проверяются на сервере и наоборот (offline-first:
-пользователей заводит админ в десктопе, они синхронизируются на сервер уже хешами).
-
-Двухэтапный хеш: PBKDF2-HMAC-SHA512 (этап 1, стойкость) → PBKDF2-Стрибог512 по
-Р 50.1.111-2016 (этап 2, ГОСТ). ГОСТ-бэкенд авто: OpenSSL GOST-engine (ViPNet/
-gost-engine — бой, C-скорость) → gostcrypto (pure-Python — dev). Подробности и
-обоснование — в десктопном security.py и docs/STRIBOG_152FZ_PLAN.md.
+Формат: hybrid_sha512_gost512$<sha_iters>-<gost_iters>$<salt_hex>$<hash_hex>
+  ЭТАП 1 — PBKDF2-HMAC-SHA512: несёт основную стойкость.
+  ЭТАП 2 — итог проходит через ГОСТ Р 34.11-2012 «Стрибог-512» (PBKDF2 по
+           Р 50.1.111-2016): нормативная обёртка; юридически значима, когда ГОСТ
+           считает сертифицированное СКЗИ (ViPNet CSP / OpenSSL GOST-engine).
+ГОСТ-бэкенд выбирается сам: OpenSSL GOST-engine (бой, C-скорость) → gostcrypto
+(pure-Python, dev — поэтому итераций ГОСТ там мало). Оба дают стандартный
+PBKDF2-HMAC-Стрибог512 — держит контрольный вектор в server/tests/test_password_hash.py.
+Старые одноэтапные pbkdf2_sha256/sha512 ещё проверяются: апгрейд без сброса паролей.
 """
 import hashlib
 import hmac
@@ -66,7 +68,7 @@ _gost_name_cache = False   #False = ещё не определяли; None/ст�
 
 def _gost_pbkdf2(password: bytes, salt: bytes, iters: int) -> bytes:
     """PBKDF2-HMAC-Стрибог512 (Р 50.1.111-2016), 64 байта. OpenSSL GOST-engine →
-    gostcrypto (fallback). Идентичен десктопному _gost_pbkdf2 → хеши совместимы."""
+    gostcrypto (запасной путь)."""
     name = _openssl_gost_name()
     if name:
         return hashlib.pbkdf2_hmac(name, password, salt, iters, dklen=64)
@@ -128,7 +130,7 @@ def new_jti() -> str:
 
 
 def create_token_full(subject: str, role: str, typ: str = "access",
-                      ttl_min: int = None, jti: str = None) -> tuple:
+                      ttl_min: int | None = None, jti: str | None = None) -> tuple:
     """Подписанный JWT с jti и типом. Возвращает (token, jti, exp_unix).
 
     typ: 'access' (короткий, для запросов) | 'refresh' (длинный, для тихого обновления).
@@ -143,7 +145,7 @@ def create_token_full(subject: str, role: str, typ: str = "access",
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALG), jti, exp
 
 
-def decode_token(token: str) -> dict:
+def decode_token(token: str) -> dict | None:
     """Возвращает payload или None, если токен невалиден/просрочен."""
     try:
         return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALG])

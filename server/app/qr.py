@@ -48,6 +48,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 # ─────────────────────────────────────────────────────────────────────────────────
 # Поле Галуа GF(256) — арифметика кодов Рида–Соломона.
 # Примитивный многочлен 0x11D задан стандартом; менять его нельзя.
@@ -417,7 +419,8 @@ def matrix(text: str) -> list[list[bool]]:
         score = canvas.penalty()
         if best_score is None or score < best_score:
             best, best_score = canvas, score
-    return best.m
+    #Цикл по восьми маскам выполняется всегда, так что холст к этому месту уже выбран.
+    return cast(_Canvas, best).m
 
 
 # Поле вокруг кода. Стандарт требует четыре модуля: без него камера не находит

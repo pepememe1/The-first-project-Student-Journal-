@@ -58,7 +58,7 @@ def collect_group(db, group: str, year: str, semester: int, cfg: dict,
         # Занятие без даты/с нераспознанной датой — оставляем (лучше лишнее, чем
         # молча потерять данные из-за формата), как и в других местах приложения.
         lessons = [l for l in lessons if (parse_ddmmyyyy(l.date) or cutoff) <= cutoff]
-    subjects = {l.subject for l in lessons if l.subject}
+    subject_set = {l.subject for l in lessons if l.subject}
     #⚠️ Живой баг («в отчёте видны только предметы, по которым есть оценки») — до сих
     #пор список ВСЁ РАВНО собирался из занятий, а предмет БЕЗ единой пары/оценки (план
     #есть, преподаватель ещё не открыл журнал) в него не попадал — куратору был нужен
@@ -66,8 +66,8 @@ def collect_group(db, group: str, year: str, semester: int, cfg: dict,
     #предметы ДЕЙСТВУЮЩЕГО плана — их пустая строка (avg=0) в отчёте и есть ответ
     #«ничего не выставлено». АРХИВ не трогаем — план мог с тех пор замениться.
     if not is_archive:
-        subjects |= W.group_plan_subjects(db, group, cfg)
-    subjects = sorted(subjects)
+        subject_set |= W.group_plan_subjects(db, group, cfg)
+    subjects = sorted(subject_set)
     #Группа собирает НЕСКОЛЬКО предметов сразу — у каждого может быть свой преподаватель
     #со своей шкалой (§ролей, 3.3.1), поэтому карта по занятиям, а не одна строка.
     scale_map = W.lesson_scale_map(db, lessons)

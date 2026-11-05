@@ -1,20 +1,20 @@
 """
-test_password_hash.py — Двухэтапный хеш пароля (PBKDF2-SHA512 → PBKDF2-Стрибог512).
+test_password_hash.py — двухэтапный хеш пароля (PBKDF2-SHA512 → PBKDF2-Стрибог512).
 
 Ключевое:
   • KAT (контрольный вектор Р 50.1.111-2016) — гарантирует, что ГОСТ-этап считает
     СТАНДАРТНЫЙ PBKDF2-HMAC-Стрибог512. Это и есть основа совместимости dev↔бой:
     хеш, созданный на dev (gostcrypto), проверится на бою (OpenSSL GOST-engine).
   • Гибридный формат создаётся и проверяется; старые pbkdf2_sha256 ещё проверяются.
+
+До 30.10.2026 тест сторожил копию хеша в data/security.py программы, которую никто не
+звал, а боевой app.security вектора не проверял. Число итераций SHA-512 здесь удешевлено
+conftest'ом; боевое значение держит test_password_cost.py.
 """
-import os
 import hashlib
 import secrets
 
-from data import security
-
-#ГОСТ-итераций по умолчанию на dev и так мало (2), но зафиксируем для скорости/детерминизма.
-os.environ.setdefault("GRADEBOOK_GOST_ITERS", "2")
+from app import security
 
 
 def test_gost_pbkdf2_known_answer():
@@ -27,20 +27,17 @@ def test_gost_pbkdf2_known_answer():
 
 def test_new_hash_is_hybrid():
     h = security.hash_password("Pass12345")
-    assert h.startswith("hybrid_sha512_gost512$200000-"), h
+    assert h.startswith(f"hybrid_sha512_gost512${security._SHA_ITERS}-"), h
     assert security.verify_password("Pass12345", h)
     assert not security.verify_password("wrong", h)
 
 
-def test_gost_iters_from_env_in_hash():
+def test_gost_iters_from_env_in_hash(monkeypatch):
     """Число ГОСТ-итераций берётся из окружения и записывается в сам хеш."""
-    os.environ["GRADEBOOK_GOST_ITERS"] = "3"
-    try:
-        h = security.hash_password("X")
-        assert h.startswith("hybrid_sha512_gost512$200000-3$"), h
-        assert security.verify_password("X", h)
-    finally:
-        os.environ["GRADEBOOK_GOST_ITERS"] = "2"
+    monkeypatch.setenv("GRADEBOOK_GOST_ITERS", "3")
+    h = security.hash_password("X")
+    assert h.startswith(f"hybrid_sha512_gost512${security._SHA_ITERS}-3$"), h
+    assert security.verify_password("X", h)
 
 
 def test_legacy_sha256_still_verifies():

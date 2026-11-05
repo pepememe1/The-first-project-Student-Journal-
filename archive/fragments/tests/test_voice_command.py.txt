@@ -1,0 +1,15 @@
+Тесты, вынесенные из tests/test_voice_command.py 30.10.2026 вместе с voice_command.stt_context
+(archive/fragments/voice_command.py.txt). Вернуть — вместе с функцией; ROSTER и BUR_ROSTER
+остались в тестовом модуле.
+
+# ── из tests/test_voice_command.py (строки 144–146 до переноса) ──
+def test_stt_context_lists_roster():
+    ctx = stt_context(ROSTER)
+    assert "Гордеев" in ctx and "Смирнова" in ctx and "пять" in ctx
+
+# ── из tests/test_voice_command.py (строки 483–487 до переноса) ──
+def test_stt_context_has_buryat_hints():
+    ctx = stt_context(BUR_ROSTER)
+    assert "Гындынова" in ctx and "Бато" in ctx      # опоры бурятской фонетики
+    assert "Арюна" in ctx                             # реальный ростер тоже
+    assert "пятёрка" in ctx and "опоздал" in ctx

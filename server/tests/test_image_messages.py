@@ -100,7 +100,7 @@ def test_image_is_not_searchable(client):
 
 def test_saved_tab_carries_a_link_not_the_picture(client):
     """Вкладка «Избранное» отдавала тело сообщения как есть — data:URL каждой сохранённой
-    картинки целиком (Полковник, 28.10.2026)."""
+    картинки целиком (аудит 28.10.2026)."""
     conv, a, _b = _pair(client)
     mid = _send(client, conv, a, PNG).json()["id"]
     saved = client.post("/web/messenger/chats/saved", headers=a).json()["conversation_id"]
@@ -164,7 +164,7 @@ def test_reminder_on_an_image_keeps_a_label(client):
 def test_reminder_rows_saved_before_the_fix_read_as_a_label(client):
     """Напоминание на картинку, поставленное кодом 4.1.6 ДО правки, держит data:URL в тексте.
     Подпись обязана стоять и на чтении: в списке напоминаний и в письме о срабатывании
-    (нашёл Полковник 28.10.2026 — сторож-свойство создавал напоминание уже после правки).
+    (нашёл аудит 28.10.2026 — сторож-свойство создавал напоминание уже после правки).
     Обратный ход (проверен): убрать `text_or_label` из `notify_reminder` — краснеет."""
     conv, a, _b = _pair(client)
     body, needle = _unique_png()

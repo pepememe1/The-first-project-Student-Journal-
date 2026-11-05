@@ -147,7 +147,7 @@ def state() -> dict:
             "since": raw[_WATERMARK_KEY]}
 
 
-def needs_full(st: dict = None) -> bool:
+def needs_full(st: dict | None = None) -> bool:
     """Нужна ли полная сверка по курсору: курсора нет или прошлой сверке больше недели."""
     st = st if st is not None else state()
     if not st.get("cursor"):
@@ -429,7 +429,7 @@ def _seq_full(client, why: str = "") -> dict:
     for _attempt in range(3):
         cursor, scope, epoch = 0, "", ""
         renumbered = False
-        seen = {name: set() for name in SYNC_MODELS}
+        seen: dict[str, set] = {name: set() for name in SYNC_MODELS}
         rows = 0
         restart = False
         try:

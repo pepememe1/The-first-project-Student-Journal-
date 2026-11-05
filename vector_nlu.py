@@ -1,20 +1,16 @@
 """
 vector_nlu.py — ЕДИНЫЙ разбор запроса к «Вектору» для ВСЕХ платформ.
 
-Лежит в КОРНЕ репозитория рядом с grading.py и импортируется И десктопом
-(`vector/faq.py` реэкспортирует отсюда), И сервером (`server/app/routers/web.py`
-добавляет корень в sys.path, как для grading). Так лексикон и классификатор — в
-ОДНОМ месте: раньше веб имел отдельную упрощённую реализацию на 8 интентов, она
-отставала от десктопных 15 и разъезжалась (баг с плейсхолдерами приехал из этого).
-
-Модуль ЧИСТЫЙ (только stdlib) — никакого PySide6/SQLAlchemy, поэтому его свободно
-тянет и Qt-десктоп, и FastAPI-сервер. Здесь НЕТ SQL и НЕТ данных: только
-«что хотел пользователь». Сами цифры считают обработчики на каждой платформе.
+Корневой модуль на чистом stdlib, как grading.py. Зовёт его сервер (программа получает
+ответы от того же сервера на 127.0.0.1), а сайт и телефон для офлайна держат точный порт
+web/src/utils/vectorNlu.js, сверенный контрактом docs/contracts/vector-intent-cases.json.
+Здесь нет SQL и нет данных — только «что хотел пользователь»; цифры считают обработчики.
 
 Правило Вектора незыблемо: числа — из SQL, не из модели. Этот слой лишь понимает намерение.
 """
 import re
 import unicodedata
+from collections.abc import Sequence
 
 _PUNCT_RE = re.compile(r"[^\w\s]", re.UNICODE)
 _WS_RE = re.compile(r"\s+")
@@ -353,14 +349,6 @@ def _score_intents(qpad: str, skip: tuple[str, ...] = ()) -> tuple[str, int]:
     return best, best_score
 
 
-def classify_by_stems(question: str) -> tuple[str, int]:
-    """Возвращает (intent, score). score < MIN_SCORE => интент не распознан.
-    Оставлено для обратной совместимости десктопа (vector/faq.py реэкспортирует)."""
-    q = " " + normalize(question) + " "
-    best, score = _score_intents(q)
-    return (best, score) if score >= MIN_SCORE else ("unknown", score)
-
-
 def match_subject(question: str, subjects: list[str]) -> str:
     """Находит УПОМЯНУТЫЙ предмет из реального списка (subjects) — по значимым словам.
 
@@ -583,8 +571,8 @@ def detect_day(question: str):
     return _weekday_token(question)
 
 
-def classify(question: str, surnames: list[str] = (), subjects: list[str] = (),
-             groups: list[str] = ()) -> dict:
+def classify(question: str, surnames: Sequence[str] = (), subjects: Sequence[str] = (),
+             groups: Sequence[str] = ()) -> dict:
     """ЕДИНЫЙ разбор запроса → словарь:
         {intent, score, surname, subject, day, group}
 

@@ -60,8 +60,10 @@ def _add_cuda_dll_dirs() -> None:
                         pass
         if bins:
             os.environ["PATH"] = os.pathsep.join(bins) + os.pathsep + os.environ.get("PATH", "")
-    except Exception:
-        pass
+    except Exception as e:
+        #Без DLL видеокарты распознавание уйдёт на процессор и станет в разы медленнее.
+        import logging
+        logging.getLogger("gradebook.stt").warning("DLL CUDA не подключены: %s", e)
     _dll_added = True
 
 

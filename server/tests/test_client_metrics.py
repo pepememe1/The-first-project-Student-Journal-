@@ -55,13 +55,13 @@ def test_scrub_matches_the_client_rule():
     assert scrub("mail a@b.ru now") == "mail … now"
     assert scrub("id 12345 at 7") == "id N at 7"
     assert scrub("a\nb") == "a\\nb"
-    #Апостроф внутри слова — не кавычка (Полковник 23.10.2026: «Can…» вместо сообщения).
+    #Апостроф внутри слова — не кавычка (аудит 23.10.2026: «Can…» вместо сообщения).
     assert scrub("Can't find variable: foo") == "Can't find variable: foo"
     assert scrub("Can't read 'Иванов'") == "Can't read …"
 
 
 def test_long_silent_entries_give_way_when_the_summary_is_full():
-    """Полковник 23.10.2026: десяток адресов по бюджету занимал все места навсегда, и
+    """Аудит 23.10.2026: десяток адресов по бюджету занимал все места навсегда, и
     настоящие ошибки после выкладки уходили в «<overflow>» до перезапуска."""
     for i in range(ERROR_LIMIT):
         metrics.ingest({"platform": "web", "errors": [{"name": f"Old{chr(65 + i % 26)}{i}"}]},
@@ -135,7 +135,7 @@ def test_quote_cut_by_the_limit_does_not_leak_the_name():
 
 
 def test_deep_json_and_infinite_number_do_not_crash_the_open_endpoint(client):
-    """Полковник 23.10.2026: RecursionError и OverflowError давали 500, а каждый 500 — запись
+    """Аудит 23.10.2026: RecursionError и OverflowError давали 500, а каждый 500 — запись
     в общем журнале событий, которым аноним вытеснял записи защиты."""
     from app import events
     events.reset()

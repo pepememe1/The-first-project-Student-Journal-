@@ -37,7 +37,7 @@ _IS_SQLITE = DATABASE_URL.startswith("sqlite")
 _connect_args = {"check_same_thread": False} if _IS_SQLITE else {}
 
 
-def _build_engine(url: str = None, key: str = None):
+def _build_engine(url: str | None = None, key: str | None = None):
     """Движок БД. Если задан GRADEBOOK_DB_KEY и доступен драйвер sqlcipher3 — поднимаем
     движок поверх SQLCipher: файл БД шифруется ЦЕЛИКОМ (AES-256), ПДн at rest (152-ФЗ).
     Ключ (64 hex, raw 256-bit) задаётся PRAGMA key ПЕРВОЙ операцией КАЖДОГО соединения.

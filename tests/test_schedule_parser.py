@@ -3,14 +3,13 @@ test_schedule_parser.py — парсер расписания на СОХРАН�
 
 Фикстура tests/fixtures/group_K15_1.htm — реальная страница группы К15/1 с портала,
 декодированная в UTF-8. Юнит-тесты от сети не зависят: проверяем разбор ячеек, дни,
-обе недели, времена пар и чётность недели.
+обе недели и времена пар.
 """
 import os
-from datetime import date
 
-from schedule import parse_group_page, parse_cell, current_week_parity, week_label
+from schedule import parse_group_page, parse_cell
 from schedule.parser import list_college_groups
-from schedule.model import WEEKDAYS, is_subgroup_tagged
+from schedule.model import WEEKDAYS
 
 _FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "group_K15_1.htm")
 
@@ -163,19 +162,6 @@ def test_build_snapshot_offline():
 
     #сериализация туда-обратно не теряет структуру
     restored = Snapshot.from_dict(snap.to_dict())
-    assert restored.group_names() == snap.group_names()
+    assert sorted(restored.groups) == sorted(snap.groups)
     assert restored.subjects == snap.subjects
     assert restored.teachers() == snap.teachers()
-
-
-def test_week_parity_replicates_portal():
-    """Чётность недели совпадает с формулой портального week()."""
-    #1 января — numberOfDays=0; результат зависит от дня недели года.
-    #Проверяем стабильность и диапазон значений, плюс конкретные эталоны.
-    assert current_week_parity(date(2025, 9, 1)) in (1, 2)
-    #Соседние недели чередуются: parity на +7 дней должен инвертироваться.
-    d = date(2025, 9, 1)
-    from datetime import timedelta
-    assert current_week_parity(d) != current_week_parity(d + timedelta(days=7))
-    assert week_label(1) == "I неделя"
-    assert week_label(2) == "II неделя"

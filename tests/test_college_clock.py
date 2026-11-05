@@ -116,7 +116,7 @@ def utc_calendar_reads(tree) -> list:
     `now.year`, `now.month`, `now.weekday()` в той же функции (или сразу
     `datetime.now(timezone.utc).year`). Первая версия сторожа этого не видела — вызов
     с поясом законен для ХРАНЕНИЯ, — и так прожил десктопный `data/terms.default_term`
-    (находка Полковника 15.10.2026)."""
+    (находка аудита 15.10.2026)."""
     out = []
     for fn in ast.walk(tree):
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -213,17 +213,3 @@ def test_the_detector_sees_every_forbidden_form():
     ])
     lines = sorted({line for line, _ in machine_clock_calls(src)})
     assert lines == [3, 4, 5, 6, 7, 8, 9, 10, 11, 18, 21], lines
-
-
-@pytest.mark.parametrize("utc, term", [
-    (datetime(2030, 8, 31, 16, 30, tzinfo=timezone.utc), ("2030/2031", 1)),   #1 сен 00:30 Улан-Удэ
-    (datetime(2030, 8, 31, 15, 30, tzinfo=timezone.utc), ("2029/2030", 2)),   #31 авг 23:30
-    (datetime(2031, 1, 31, 16, 30, tzinfo=timezone.utc), ("2030/2031", 2)),   #1 фев 00:30
-])
-def test_desktop_term_follows_the_college_calendar(monkeypatch, utc, term):
-    """Программа на ПК выбирает семестр тем же календарём, что сервер (`app/db.default_term`):
-    иначе итоговая оценка, выставленная на ПК в первые часы 1 сентября, уезжает в другой
-    семестр, чем на сайте. Год заведомо не текущий — сторож календарных тестов."""
-    from data import terms
-    _freeze(monkeypatch, utc)
-    assert terms.default_term() == term

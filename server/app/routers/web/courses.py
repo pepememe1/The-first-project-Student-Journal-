@@ -75,7 +75,7 @@ def _can_view(db: Session, user: User, c: Course) -> bool:
         return True
     if user.role == "student":
         #Непустая группа обязательна с ОБЕИХ сторон: иначе курс без группы (заведённый
-        #админом) утёк бы студенту без группы по совпадению '' == '' (находка Полковника).
+        #админом) утёк бы студенту без группы по совпадению '' == '' (находка аудита).
         return (not c.archived) and bool(c.group_name) and c.group_name == (user.group_name or "")
     if user.role == "parent":
         return (not c.archived) and c.group_name in _parent_group_names(db, user)

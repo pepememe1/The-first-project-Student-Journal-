@@ -159,7 +159,7 @@ test('каждая подложка на весь экран закрывает�
     for (const m of text.slice(from).matchAll(tag)) {
       const t = m[0]
       //С префиксом ширины тоже (`lg:fixed lg:inset-0` — окно Настроек на планшете) и в
-      //любом порядке классов: буквальное «fixed inset-0» их не видело (Полковник 23.10.2026).
+      //любом порядке классов: буквальное «fixed inset-0» их не видело (аудит 23.10.2026).
       const cls = /(?<![\w-])(?:[a-z0-9]+:)*/.source
       if (!new RegExp(`${cls}fixed(?![\\w-])`).test(t)) continue
       if (!new RegExp(`${cls}inset-0(?![\\w-])`).test(t)) continue

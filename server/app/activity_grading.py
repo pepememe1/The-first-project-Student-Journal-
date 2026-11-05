@@ -42,10 +42,10 @@ def check_answer(question, options: list, answer) -> bool:
     if qtype == "multi":
         if not isinstance(answer, (list, tuple, set)):
             return False
-        correct = {o.id for o in options if o.is_correct}
+        correct_set = {o.id for o in options if o.is_correct}
         #Пустой ключ (преподаватель не отметил ни одного верного варианта) не должен
         #делать верным пустой ответ — иначе недозаполненный вопрос все проходят даром.
-        return bool(correct) and set(str(a) for a in answer) == correct
+        return bool(correct_set) and set(str(a) for a in answer) == correct_set
     if qtype == "order":
         if not isinstance(answer, (list, tuple)):
             return False

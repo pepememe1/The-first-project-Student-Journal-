@@ -252,7 +252,7 @@ class Model:
         if self.at_screen == "t2":
             #Новый человек не видит чужой очереди и не получает её на подпись.
             assert desk_outbox.problems("t2") == [] and not desk_outbox.has_unsent("t2")
-            assert desk_outbox.pending_keys("t2") == set()
+            assert desk_outbox.mirror_guard("t2")["keys"] == set()
 
     def step(self):
         actions = ([self.local_edit] * 4 + [self.crash_edit] + [self.flush] * 3
@@ -266,7 +266,7 @@ class Model:
 
     # ── инварианты на каждом шаге ────────────────────────────────────────────────────
     def check_screen_keeps_own_edits(self):
-        for tbl, key in desk_outbox.pending_keys("t1"):
+        for tbl, key in desk_outbox.mirror_guard("t1")["keys"]:
             if tbl == "grades" and key in self.latest:
                 row = _local(key=key)
                 assert row is not None and row[0] == self.latest[key], \
@@ -274,7 +274,7 @@ class Model:
 
     def check_cursor_is_honest(self):
         cursor = int(local_mirror.state().get("cursor") or 0)
-        guarded = {k for _t, k in desk_outbox.pending_keys("t1")}
+        guarded = {k for _t, k in desk_outbox.mirror_guard("t1")["keys"]}
         for (tbl, key), row in self.prod.rows.items():
             if tbl != "grades" or key in guarded or row["change_seq"] > cursor:
                 continue

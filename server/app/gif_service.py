@@ -48,7 +48,7 @@ _UA = "gradebookai-server/1.0"
 #Единственный хост, откуда реально можно слать GIF в сообщение.
 ALLOWED_CDN_HOST = "static.klipy.com"
 
-_CATEGORIES_CACHE = {"ts": 0.0, "data": []}
+_CATEGORIES_CACHE: dict = {"ts": 0.0, "data": []}
 _CATEGORIES_TTL = 6 * 3600
 
 

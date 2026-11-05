@@ -110,9 +110,8 @@ def attempt_key(lesson_id: str, ri: int) -> str:
 def needs_retake(records: dict[str, str], lesson_id: str, ri: int) -> bool:
     """Нужна ли студенту пересдача №ri: либо у него уже проставлена оценка за эту
     попытку (показываем существующее), либо ПРЕДЫДУЩАЯ попытка завалена (is_failed).
-    Единый источник для сервера (он же питает журнал внутри программы) и веба
-    (`grades.js::needsRetake`) — закреплён контрактом docs/contracts/grade-cases.json
-    (парные тесты Python/JS)."""
+    Зовёт её только журнал на сайте — портом `grades.js::needsRetake`; здесь живёт
+    эталон, с которым порт сверяется контрактом docs/contracts/grade-cases.json (§4.8)."""
     if records.get(attempt_key(lesson_id, ri)):
         return True
     return is_failed(records.get(attempt_key(lesson_id, ri - 1), ""))
@@ -125,13 +124,9 @@ def latest_exam_value(lesson_id: str, records: dict[str, str]) -> str:
     """
     val = records.get(lesson_id, "")
     i = 1
-    while True:
-        key = f"{lesson_id}_retake" if i == 1 else f"{lesson_id}_retake_{i}"
-        if records.get(key):
-            val = records[key]
-            i += 1
-        else:
-            break
+    while records.get(attempt_key(lesson_id, i)):
+        val = records[attempt_key(lesson_id, i)]
+        i += 1
     return val
 
 

@@ -197,8 +197,8 @@ def purge_other_user_copies(login: str) -> int:
             try:
                 from data import audit
                 audit.log_event("local_copy.kept_unsent", "", f"{name}: правок {unsent}")
-            except Exception:      # noqa: BLE001
-                pass
+            except Exception as e:      # noqa: BLE001
+                _LOG.warning(f"[local-api] след в журнале аудита не записан: {e}")
             continue
         removed = True
         for suffix in ("", "-wal", "-shm"):
@@ -517,10 +517,9 @@ PERSONAL_BACKUP_KEEP = 10
 def personal_backup_dir() -> str:
     """Папка снимков ЛИЧНЫХ копий — отдельная от копий `vsgutu_grades.db`.
 
-    ⚠️ Отдельная НАМЕРЕННО. `DBManager.list_backups`/`restore` берут ЛЮБОЙ `.db` из своей
-    папки и кладут выбранный на место базы синхронизации: личная копия, оказавшись там,
-    «восстановилась» бы не в тот файл. А уборка сверх 48 штук сортирует по имени, и
-    `local_app_*` уходили бы первыми, раньше любой копии `vsgutu_grades_*`."""
+    ⚠️ Отдельная НАМЕРЕННО: уборка копий служебной базы (`DBManager._prune_backups`)
+    удаляет любые `.db` сверх 48 штук по имени, и `local_app_*` уходили бы первыми,
+    раньше любой копии `vsgutu_grades_*`."""
     import app_paths
     return os.path.join(app_paths.data_dir(), "backups", "personal")
 
@@ -1392,8 +1391,9 @@ def install_sync_status(app) -> None:
             try:
                 from sync import sync_runner
                 sync_runner.trigger()
-            except Exception:      # noqa: BLE001
-                pass
+            except Exception as e:      # noqa: BLE001
+                #Сверка всё равно пройдёт в очередном цикле синка, но уже не сразу.
+                _LOG.warning(f"[local-api] синк не разбужен для сверки копии: {e}")
         return {"ok": True}
 
     @app.post("/desk/sync/restored/{qid}")
@@ -2058,11 +2058,8 @@ def install_desktop_bootstrap(app) -> None:
             else:
                 _LOG.error("[local-api] личная копия не открылась — сессию не выдаю, "
                            "человек увидит форму входа")
-        #Тему В ОКНО НЕ ПЕРЕДАЁМ. Раньше здесь читался `themes.active_spec()` — состояние
-        #НАТИВНОЙ Qt-оболочки, которую заполнял только Qt-путь. В окне на движке Edge
-        #`apply_spec()` не зовётся никогда, то есть спек всегда пуст и ветка была тихим
-        #no-op, зато держала живой код на Qt-модуле. Хозяин темы один — сама SPA
-        #(`AppShell.vue`, chromeless), она берёт её из своих настроек.
+        #Тему в окно не передаём: её хозяин — сама SPA (`AppShell.vue`), она берёт её из
+        #своих настроек.
         full, greet = local_user_names(login) if access else ("", "")
         user = _json.dumps({"login": login, "role": role, "name": full or login, "greet": greet})
         #⚠️ dumps ДВАЖДЫ для gb.user: внутренний даёт JSON, внешний — строковый литерал JS.
@@ -2142,7 +2139,7 @@ def install_login_bridge(app) -> None:
     from fastapi.responses import JSONResponse
     from starlette.concurrency import run_in_threadpool
 
-    #🔥 ВЕСЬ ВХОД — В ПУЛЕ ПОТОКОВ, И ЭТО НЕ ОПТИМИЗАЦИЯ (3.7.7, возражение Полковника).
+    #🔥 ВЕСЬ ВХОД — В ПУЛЕ ПОТОКОВ, И ЭТО НЕ ОПТИМИЗАЦИЯ (3.7.7, возражение аудита).
     #Работа здесь блокирующая по существу и очень долгая: гибридный хеш пароля (200k+200k
     #итераций), обращение к боевому серверу (до 20 с), ожидание зеркала (до 12 с со
     #`sleep`). Выполняясь прямо в `async def`, она встаёт поперёк единственного цикла
@@ -2661,8 +2658,9 @@ def _remember_session(login: str, password: str, role: str) -> None:
     try:
         from data import app_settings
         app_settings.set_saved_session(login, role or "student")
-    except Exception:
-        pass
+    except Exception as e:
+        #Не сохранённый вход — это «программа снова просит пароль» при следующем запуске.
+        _LOG.warning(f"[login] вход не сохранён для следующего запуска: {e}")
 
 
 def _wait_for_mirror(login: str, seconds: int = 12) -> tuple:
@@ -2777,9 +2775,9 @@ def _purge_previous_user(login: str) -> None:
     Две разные базы, и обе надо закрыть — забыть любую значит оставить дыру целиком:
       • копии локального сервера (`local_app_*.db`) — они per-user по имени файла,
         поэтому просто сносим чужие;
-      • база синхронизации (`vsgutu_grades.db`) — она ОДНА на машину, поэтому у неё
+      • служебная база (`vsgutu_grades.db`) — она ОДНА на машину, поэтому у неё
         метка владельца, и при её смене содержимое уходит (`local_db.adopt`).
-        Ключи, принадлежащие машине (device_id, анти-брутфорс, журнал аудита), при
+        Ключи, принадлежащие машине (device_id, адрес сервера, журнал аудита), при
         этом переносятся — иначе смена аккаунта сбрасывала бы барьер устройства и
         стирала бы след безопасности.
 
@@ -2793,15 +2791,11 @@ def _purge_previous_user(login: str) -> None:
     try:
         from data import core, local_db
         if local_db.adopt(core.LOCAL_DB, _local_db_key(), login):
-            #🔥 СХЕМУ НАДО ЗАВЕСТИ ЗАНОВО, И ИМЕННО ЗДЕСЬ. `adopt` уносит файл целиком
-            #(или сносит таблицы, если файл занят) — из одиннадцати таблиц остаётся одна,
-            #`kv_store`. А `_init_sqlite_tables` зовётся только на СТАРТЕ программы, тогда
-            #как смена аккаунта происходит без перезапуска. Без этой строки синхронизация
-            #до конца сеанса работала бы по базе без таблиц: сбор дельты молча отдавал бы
-            #пустоту (там `except` вокруг каждого запроса), а слияние падало бы на
-            #«no such table: grades». Проверено вживую — 11 таблиц превращались в 1.
+            #`adopt` уносит файл целиком (или сносит таблицы, если файл занят), а смена
+            #аккаунта идёт без перезапуска программы: схему и шифрование служебной базы
+            #заводим заново здесь, а не ждём следующего старта.
             core.DBManager.init()
-            _LOG.info("[local-api] база синхронизации заведена заново под нового владельца")
+            _LOG.info("[local-api] служебная база заведена заново под нового владельца")
             #Картинки, которые видел прежний человек (аватарки его собеседников, гифки
             #из его переписки), уходят вместе с его базой.
             from desktop import media_cache

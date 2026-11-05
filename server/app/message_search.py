@@ -99,7 +99,7 @@ _REBUILD = [
     "WHERE deleted_at = '' AND kind = 'text'",
 ]
 
-_state = {"available": None}
+_state: dict = {"available": None}
 
 
 def ensure(conn) -> bool:
@@ -178,7 +178,7 @@ def candidate_ids(conn, conv_id: str, q: str, limit: int | None = None,
     `min_id` — первое сообщение, которое человек вообще видит (после «очистить историю»
     это не начало беседы). Без него в большой беседе 500 лучших кандидатов могли целиком
     оказаться в очищенной старине, фильтр видимости их бы отбросил, и поиск вернул бы
-    пустоту при живых совпадениях (нашёл Полковник 21.10.2026)."""
+    пустоту при живых совпадениях (нашёл аудит 21.10.2026)."""
     match, fragment = build_query(q), fragment_query(q)
     if not match:
         return []

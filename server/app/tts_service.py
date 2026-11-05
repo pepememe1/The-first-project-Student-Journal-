@@ -64,7 +64,7 @@ _cache_lock = threading.Lock()
 #LRU-кэш готового WAV: ключ = (спикер, sha1(текст)). Статичные ответы Вектора повторяются
 #дословно — их синтез считается один раз за жизнь процесса.
 _CACHE_MAX = 256
-_cache = OrderedDict()
+_cache: OrderedDict = OrderedDict()
 
 
 def voices() -> dict:

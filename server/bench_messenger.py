@@ -46,6 +46,7 @@ import statistics
 import sys
 import tempfile
 import time
+from typing import cast
 
 #Изолированная база — строго ДО импорта приложения: config.py и db.py читают окружение
 #на этапе импорта и создают движок один раз (та же причина, что в tests/conftest.py).
@@ -217,8 +218,9 @@ def seed(profile: str, seed_value: int = 20260909) -> dict:
 
     total_msgs = db.query(Message).count()
     #Кого мерим: студент (одна группа + личные) и преподаватель (девять групп).
-    student = db.query(User).filter(User.role == "student").first()
-    teacher = db.query(User).filter(User.role == "teacher").first()
+    #seed() выше заводит и студентов, и преподавателей даже на самом малом профиле.
+    student = cast(User, db.query(User).filter(User.role == "student").first())
+    teacher = cast(User, db.query(User).filter(User.role == "teacher").first())
     #Беседу для замера берём ту, где преподаватель ДЕЙСТВИТЕЛЬНО состоит: жёстко
     #вписанный «g0» совпадал с его группой только на маленьком профиле, а на большом
     #замер падал 403-м — то есть литерал молча зависел от размера набора.
@@ -245,7 +247,7 @@ def measure(name, fn, counter, repeat):
                 queries=queries)
 
 
-def run(profile: str, repeat: int, info: dict = None) -> dict:
+def run(profile: str, repeat: int, info: dict | None = None) -> dict:
     #`info` передают, когда база УЖЕ наполнена и её надо мерить повторно (парный опыт).
     info = seed(profile) if info is None else info
     counter = QueryCounter(engine)

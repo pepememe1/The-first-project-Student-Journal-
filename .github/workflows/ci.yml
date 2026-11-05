@@ -118,8 +118,11 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       # Набор правил — в pyproject.toml [tool.ruff]: только высокосигнальные,
       # ловящие настоящие ошибки, а не стиль.
-      - run: pip install ruff==0.14.4
+      - run: pip install ruff==0.14.4 vulture==2.16
       - run: ruff check .
+      # Мёртвый код: функция без вызывающего в продукте краснит сборку. Настройки —
+      # pyproject.toml [tool.vulture], нужное в будущем переносится в archive/.
+      - run: python tools/code_health.py dead
 
   web:
     name: Веб (линтер, тесты, сборка)
@@ -134,6 +137,9 @@ jobs:
       - run: npm ci
         working-directory: web
       - run: npm run lint
+        working-directory: web
+      # Неиспользуемые файлы, экспорты и зависимости сайта (web/knip.jsonc).
+      - run: npm run knip
         working-directory: web
       - run: npm test
         working-directory: web
@@ -160,7 +166,10 @@ jobs:
       # Ставим РОВНО то, что объявлено. Это и есть проверка инструкции по
       # установке: на машине ВСГУТУ будет ровно этот список и ничего больше.
       - run: pip install -r server/requirements.txt
-      - run: pytest -q
+      # Прогон в несколько процессов: у каждого своя база (conftest). Отдельной строкой, чтобы
+      # список выше оставался ровно тем, что ставится на машину колледжа.
+      - run: pip install pytest-xdist==3.8.0
+      - run: pytest -q -n logical
         working-directory: server
 
   client-tests:
@@ -186,6 +195,9 @@ jobs:
       # ровно их, как разработчик по инструкции. Забытое в объявлении покраснеет здесь.
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: pytest -q
+      # Типы по списку модулей из pyproject.toml [tool.mypy]. Версия закреплена, как у ruff:
+      # новая версия mypy находит новое, и это должно быть решением, а не сюрпризом в CI.
+      - run: pip install mypy==2.4.0 && python -m mypy
 
   release:
     name: Артефакт релиза (сборка, воспроизводимость, смоук)

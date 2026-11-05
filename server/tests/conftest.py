@@ -9,11 +9,18 @@ GRADEBOOK_DB_URL на этапе импорта и создают движок �
 Перед каждым тестом таблицы пересоздаются с нуля, а счётчики анти-брутфорса
 сбрасываются — тесты не влияют друг на друга.
 """
+import atexit
 import os
+import shutil
 import tempfile
 
+#Своя папка на каждый процесс прогона: база, собранный сайт, вложения, кэш гифок, состояние
+#сторожей. Общий `%TEMP%\gradebook_test.db` делили все прогоны машины, и два одновременных
+#давали сотню ложных красных; теперь не мешают друг другу ни они, ни процессы `pytest -n`.
+_RUN_DIR = tempfile.mkdtemp(prefix="gb_server_tests_")
+
 #Изолированная БД и предсказуемый секрет — строго до импорта приложения.
-_TMP_DB = os.path.join(tempfile.gettempdir(), "gradebook_test.db")
+_TMP_DB = os.path.join(_RUN_DIR, "gradebook_test.db")
 os.environ["GRADEBOOK_DB_URL"] = "sqlite:///" + _TMP_DB.replace("\\", "/")
 os.environ["GRADEBOOK_JWT_SECRET"] = "test-secret-not-for-production-hs256"
 #⚠️ Ключ шифрования БД гасим ЯВНО (пустой строкой, а не удалением). `app/config.py`
@@ -55,12 +62,20 @@ os.environ["GRADEBOOK_DOMAIN"] = ""
 # Проверяют они МАРШРУТИЗАЦИЮ (адрес API → 404, адрес страницы → страница), а не сборку,
 # поэтому им хватает минимальной оболочки. Режим «сайта нет» стережёт
 # test_no_dist_notice.py — он переопределяет эту переменную сам.
-_TEST_DIST = os.path.join(tempfile.gettempdir(), "gradebook_test_dist")
+_TEST_DIST = os.path.join(_RUN_DIR, "dist")
 os.makedirs(_TEST_DIST, exist_ok=True)
 with open(os.path.join(_TEST_DIST, "index.html"), "w", encoding="utf-8") as _fh:
     _fh.write('<!doctype html><html lang="ru"><head><meta charset="utf-8">'
               '<title>GradeBookAI</title></head><body><div id="app"></div></body></html>')
 os.environ["GRADEBOOK_WEB_DIST"] = _TEST_DIST
+
+#Каталоги, которые служба по умолчанию берёт в дереве репозитория (вложения, кэш гифок) или
+#в /var/lib (сторожа; на Windows это C:\var\lib). Тест, забывший подменить каталог, писал бы
+#туда, а параллельные процессы — в один и тот же файл.
+os.environ["GRADEBOOK_FILES_DIR"] = os.path.join(_RUN_DIR, "attachments")
+os.environ["GRADEBOOK_KLIPY_CACHE_DIR"] = os.path.join(_RUN_DIR, "klipy_cache")
+os.environ["GRADEBOOK_ALARM_DIR"] = os.path.join(_RUN_DIR, "alarm")
+os.environ["GB_VULNWATCH_DIR"] = os.path.join(_RUN_DIR, "vulnwatch")
 
 # 🔒 СЕРВЕРНЫЙ ПРОГОН ГЕРМЕТИЧЕН (17.10.2026) — тем же приёмом, что клиентский
 # (`tests/conftest.py` в корне, 05.09.2026). Найдено при разборе медленного прогона: каждый
@@ -125,6 +140,15 @@ from app.main import app
 from app.db import Base, engine
 from app import throttle, events, connect, msg_limit, activity_state, shared_state
 
+
+def _remove_run_dir():
+    #Сначала закрыть соединения: Windows не даёт удалить открытый файл базы.
+    engine.dispose()
+    shutil.rmtree(_RUN_DIR, ignore_errors=True)
+
+
+atexit.register(_remove_run_dir)
+
 # ⚡ ДЕШЁВЫЙ ХЕШ ПАРОЛЯ В ПРОГОНЕ (17.10.2026). Замер на машине разработчика: хеш на
 # 200 000 итераций SHA-512 — 0.18 с, проверка — столько же, а типичный тест заводит и
 # логинит трёх-четырёх человек: ~1.5 с на тест одним хешированием. Формат хеша
@@ -144,7 +168,8 @@ _main.WARM_SCHEDULE_ON_START = False
 # Часть модулей читает базу при импорте: берёт текущий термин из продукта
 # (`YEAR, SEM = _current_term()`). Таблицы же заводила только фикстура — то есть ПОСЛЕ
 # сборки. У разработчика это проходило, потому что `gradebook_test.db` во временной папке
-# переживает прогоны вместе с таблицами — и с ДАННЫМИ последнего теста прошлого прогона.
+# переживал прогоны вместе с таблицами — и с ДАННЫМИ последнего теста прошлого прогона
+# (с 05.11.2026 у каждого прогона своя папка, но пустая схема на старте остаётся правилом).
 # В CI файла нет: четыре модуля 3.9.8 падали «no such table: config», а ошибка сборки
 # обрывает ВЕСЬ серверный прогон (воспроизведено: 1820 собрано, 4 ошибки, 0 выполнено).
 # Опаснее второе: локально термин вычислялся из остатков прошлого прогона и мог проверять

@@ -27,6 +27,7 @@ webview2_app.py — ВСЯ программа одним окном систем
 import os
 import sys
 import threading
+from typing import Any
 
 from desktop import local_api
 import log
@@ -190,7 +191,7 @@ def run() -> bool:
     except Exception:
         title = "GradeBookAI"
 
-    window = webview.create_window(title, url, width=_START_SIZE[0], height=_START_SIZE[1],
+    window: Any = webview.create_window(title, url, width=_START_SIZE[0], height=_START_SIZE[1],
                                    min_size=_MIN_SIZE, text_select=True, js_api=_DeskAPI())
     #Иконка окна — наш гексагон GB. Ставим ПОСЛЕ появления окна: до этого системного окна
     #ещё нет. Без этого в углу и на панели задач висит значок Edge, и программа выглядит

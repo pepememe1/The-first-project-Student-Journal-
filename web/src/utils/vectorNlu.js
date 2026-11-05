@@ -21,9 +21,8 @@
 // Импорта нет (модуль самодостаточен, как и vector_nlu.py — чистый stdlib на Python).
 
 // ── Нормализация: нижний регистр, ё→е, NFKC, без пунктуации, схлопнутые пробелы ────
-// Порядок операций СОВПАДАЕТ с Python: лишить порядка — значит потенциально изменить,
-// что попадает под удаление пунктуации (например «правильный» ArgumentError NFKC
-// раскрывает лигатуры/полноширинные символы до вырезания знаков препинания).
+// Порядок операций совпадает с Python: NFKC раскрывает лигатуры и полноширинные символы
+// до вырезания знаков препинания, и в другом порядке под удаление попадало бы иное.
 export function normalize(text) {
   let t = (text || '').toLowerCase().replaceAll('ё', 'е')
   t = t.normalize('NFKC')
@@ -359,16 +358,6 @@ function scoreIntents(qpad, skip = []) {
   return [best, bestScore]
 }
 
-/**
- * Оставлено для полноты порта (аналог vector_nlu.classify_by_stems) — тем же приёмом,
- * что и в оригинале: score < MIN_SCORE => интент не распознан.
- */
-export function classifyByStems(question) {
-  const q = ' ' + normalize(question) + ' '
-  const [best, score] = scoreIntents(q)
-  return score >= MIN_SCORE ? { intent: best, score } : { intent: 'unknown', score }
-}
-
 // Разговорные короткие формы предмета → фрагмент, который ищем в официальном названии.
 // ИЗВЛЕЧЕНО ПРОГРАММНО из vector_nlu.py::match_subject::COLLOQUIAL — см. шапку файла.
 const COLLOQUIAL = {
@@ -416,7 +405,7 @@ export function matchSubject(question, subjects) {
   }
   if (best) return best
   // 2) разговорные формы. Сопоставляем по ОСНОВЕ слова (та же граница, что в
-  //    matchSurname): в вопросе стоит склонение — «физрой», «физру», — а не словарная
+  //    vector_nlu.match_surname): в вопросе стоит склонение — «физрой», «физру», — а не словарная
   //    «физра». А фрагмент официального названия ищем ПО СЛОВАМ: «безопасн жизнед»
   //    слитно не встречается в «Безопасность жизнедеятельности» (между ними «ость»).
   const qtokens = tokens(question)
@@ -480,24 +469,6 @@ export function findSurnames(question, surnames) {
   const out = []
   for (const [, , surname] of hits) if (!out.includes(surname)) out.push(surname)
   return out
-}
-
-/**
- * Находит упомянутую фамилию из известного ростера («оценки Иванова», «пропуски у
- * Петровой»). Учитывает склонения по основе. Возвращает канон. фамилию.
- * ⚠️ Грубое сравнение (подстрока/основа) — для опознания студента classify берёт
- * findSurnames; это оставлено ради совместимости и зеркальности с Python.
- */
-export function matchSurname(question, surnames) {
-  const q = normalize(question)
-  for (const surname of surnames || []) {
-    if (!surname) continue
-    const s = normalize(surname)
-    if (s && q.includes(s)) return surname
-    const stem = s.length > 4 ? s.slice(0, -1) : s
-    if (stem && (' ' + q).includes(' ' + stem)) return surname
-  }
-  return ''
 }
 
 // ── ГРУППА В ВОПРОСЕ — зеркало vector_nlu.py::match_group (см. докстринг там) ──

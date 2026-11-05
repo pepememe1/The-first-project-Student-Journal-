@@ -330,7 +330,7 @@ def test_letters_are_not_sent_more_than_once_a_minute(client, mail, data_key):
 
 def test_student_editor_cannot_replace_an_owned_password(client, mail, data_key):
     """Поле «Новый пароль» в редакторе студента — тоже дверь, и она обходила весь замок:
-    пароль снова «выданный», замок снят, почту колледжа можно подменить (Полковник,
+    пароль снова «выданный», замок снят, почту колледжа можно подменить (аудит,
     28.10.2026). ФИО при этом править можно — на нём вход не держится."""
     admin = make_admin(client)
     me = _login(client, "s1", _issued(client, admin))
@@ -347,7 +347,7 @@ def test_student_editor_cannot_replace_an_owned_password(client, mail, data_key)
 
 def test_someone_elses_wrong_tries_do_not_burn_the_owners_code(client, mail, data_key):
     """Посторонний, знающий логин, не сжигает код владельцу: код сгорает для адреса
-    после пяти его ошибок, для всех — после двадцати (Полковник, 28.10.2026)."""
+    после пяти его ошибок, для всех — после двадцати (аудит 28.10.2026)."""
     from app import password_recovery
     admin = make_admin(client)
     _owned(client, admin, mail)

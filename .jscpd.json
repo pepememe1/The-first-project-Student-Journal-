@@ -1,0 +1,18 @@
+{
+  "minLines": 8,
+  "minTokens": 70,
+  "format": ["python", "javascript", "vue"],
+  "gitignore": true,
+  "silent": true,
+  "ignore": [
+    "**/node_modules/**",
+    "**/archive/**",
+    "**/graphify-out/**",
+    "**/web/android/**",
+    "**/web/dist/**",
+    "**/web/dist-apk/**",
+    "**/tests/**",
+    "**/i18n/**",
+    "**/tools/qa_stand.py"
+  ]
+}

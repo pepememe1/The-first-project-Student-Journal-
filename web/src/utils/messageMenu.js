@@ -80,7 +80,7 @@ export function canEditMessage(m) {
   return !!msg.mine && !msg.deleted && !!(msg.body || '').trim()
     //`forwarded_from` — имя автора оригинала; у НЕ пересланного сервер отдаёт null, а у
     //пересланного с пустым именем — ''. Проверка «не пусто» показала бы «Изменить» там,
-    //где сервер ответит отказом (нашёл Полковник), — поэтому сравнение с null.
+    //где сервер ответит отказом (нашёл аудит), — поэтому сравнение с null.
     && ['text', 'file'].includes(msg.kind || 'text') && msg.forwarded_from == null
 }
 

@@ -6,7 +6,7 @@ import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { storeToRefs } from 'pinia'
 import {
   Send, ChevronLeft, Pin, X, Reply as ReplyIcon, Forward, Trash2, LifeBuoy, Bold, Italic,
-  Underline, Strikethrough, Code, Quote, ChevronDown, History, Search, Zap, MessageSquare, Eye,
+  Underline, Strikethrough, Code, Quote, ChevronDown, History, Zap, MessageSquare, Eye,
   Plus, ScrollText, Check, CheckCheck, Clock, PieChart, Languages, Star, SmilePlus,
   ClipboardList, Paperclip, EllipsisVertical, Pencil, SquareKanban,
 } from '@lucide/vue'
@@ -34,6 +34,7 @@ import { EDGE } from '@/utils/menuPlacement'
 import { useRoute } from 'vue-router'
 import { useConfirm } from '@/composables/useConfirm'
 import MessageActionsOverlay from './MessageActionsOverlay.vue'
+import ChatSearchPanel from './ChatSearchPanel.vue'
 import ReportDialog from './ReportDialog.vue'
 import ForwardPicker from './ForwardPicker.vue'
 import ConversationInfo from './ConversationInfo.vue'
@@ -166,7 +167,7 @@ const auth = useAuthStore()
 const gif = useGifStore()
 const tts = useTtsStore()
 const { confirm } = useConfirm()
-const { activeId, activePeer, messages, loadingMessages, loadingOlder, hasOlder, sending, replyTo, replyQuote, pinned, selectionMode, selectedIds, isModeration, activeInfo, peerTyping, notice, activeChat, activeKind, mascotCooldown, templates, activeThread, searchResults, searching, searchExpanded } = storeToRefs(m)
+const { activeId, activePeer, messages, loadingMessages, loadingOlder, hasOlder, sending, replyTo, replyQuote, pinned, selectionMode, selectedIds, isModeration, activeInfo, peerTyping, notice, activeChat, activeKind, mascotCooldown, templates, activeThread } = storeToRefs(m)
 
 // ── Плавное появление НОВЫХ сообщений ────────────────────────────────────────────
 // ⚠️ Именно новых. Анимировать всю ленту при открытии беседы нельзя: пятьдесят
@@ -183,7 +184,7 @@ watch(
       // ⚠️ ТОЛЬКО ХВОСТ. «Новое» — это пришедшее В КОНЕЦ ленты. При подгрузке истории
       // пятьдесят сообщений подставляются В НАЧАЛО, и без этой проверки они всплывали
       // все разом — та самая рябь, которую комментарий выше запрещает, причём прямо
-      // под рукой у прокручивающего. Поймано Полковником, а не тестом: моё утверждение
+      // под рукой у прокручивающего. Поймано аудитом, а не тестом: моё утверждение
       // «анимируются только новые» было верно лишь для открытия беседы.
       const хвост = []
       for (let i = ids.length - 1; i >= 0; i--) {
@@ -1458,15 +1459,10 @@ function replyInThread() {
 // ── Поиск внутри чата ────────────────────────────────────────────────────────────────
 // Панель поиска открывается напрямую из панели беседы (ConversationInfo → @search),
 // собственной кнопки в шапке чата больше нет (убрана как дубль в 3.8) — поэтому
-// отдельного toggle не осталось, только явное закрытие.
+// отдельного toggle не осталось, только явное закрытие. Строка запроса живёт в самой
+// панели (ChatSearchPanel.vue) и сбрасывается вместе с ней.
 const showSearch = ref(false)
-const searchQ = ref('')
-let searchTimer = null
-function closeSearchPanel() { showSearch.value = false; searchQ.value = ''; m.clearSearch() }
-function onSearchInput() {
-  clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => m.searchInActive(searchQ.value), 300)
-}
+function closeSearchPanel() { showSearch.value = false; m.clearSearch() }
 function jumpToSearchResult(msg) {
   closeSearchPanel()
   jumpTo(msg.id)
@@ -1989,32 +1985,9 @@ function openActivities() {
                 class="grid size-9 place-items-center rounded-md text-red hover:bg-bg2 disabled:opacity-40"><Trash2 class="size-5" /></button>
       </div>
 
-      <!-- Поиск внутри чата: строка + результаты (без встроенного скролла к старым — если
-           сообщение уже не подгружено в ленту, просто показываем его текст здесь). -->
-      <div v-if="showSearch" v-back-close="closeSearchPanel" class="shrink-0 border-b border-border bg-card">
-        <div class="flex items-center gap-2 px-3 py-2">
-          <Search class="size-4 shrink-0 text-text3" />
-          <input v-model="searchQ" @input="onSearchInput" autofocus :placeholder="locale.t('chatThread.searchByMeaning', 'Поиск по смыслу…')"
-                 class="h-8 min-w-0 flex-1 bg-transparent text-sm text-text outline-none" />
-          <button type="button" @click="closeSearchPanel" :aria-label="locale.t('chatThread.closeSearch', 'Закрыть поиск')"
-                  class="grid size-7 shrink-0 place-items-center rounded-md text-text3 hover:bg-bg2"><X class="size-4" /></button>
-        </div>
-        <!-- Показываем, чем модель дополнила запрос: иначе непонятно, почему нашлось
-             сообщение, в котором искомого слова нет. -->
-        <p v-if="searchExpanded.length && searchQ.trim()"
-           class="border-t border-border px-3 py-1.5 text-[11px] text-text3">
-          {{ locale.t('chatThread.alsoSearching', { terms: searchExpanded.join(', ') }) }}
-        </p>
-        <div v-if="searchQ.trim()" class="max-h-56 overflow-y-auto border-t border-border">
-          <p v-if="searching" class="p-3 text-center text-xs text-text3">{{ locale.t('chatThread.searching', 'Ищем…') }}</p>
-          <p v-else-if="!searchResults?.length" class="p-3 text-center text-xs text-text3">{{ locale.t('chatThread.nothingFound', 'Ничего не найдено.') }}</p>
-          <button v-for="r in searchResults" :key="r.id" type="button" @click="jumpToSearchResult(r)"
-                  class="flex w-full flex-col items-start gap-0.5 border-b border-border/50 px-3 py-2 text-left hover:bg-bg2">
-            <span class="text-[11px] font-semibold text-accent">{{ r.sender_name || (r.mine ? locale.t('chatThread.you', 'Вы') : '') }} · {{ fmtTime(r.created_at) }}</span>
-            <span class="line-clamp-2 text-sm text-text">{{ r.body }}</span>
-          </button>
-        </div>
-      </div>
+      <!-- Поиск внутри чата: строка + результаты (ChatSearchPanel.vue). -->
+      <ChatSearchPanel v-if="showSearch" :format-time="fmtTime"
+                       @close="closeSearchPanel" @jump="jumpToSearchResult" />
 
       <!-- Плашка закреплённого -->
       <button v-if="topPinned" type="button" @click="jumpTo(topPinned.id)"

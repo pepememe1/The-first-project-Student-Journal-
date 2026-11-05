@@ -148,7 +148,7 @@ def test_empty_klipy_key_switches_off_file_downloads_too(client, cdn, monkeypatc
 
 def test_a_flood_of_misses_triggers_cleanup_out_of_turn(cdn, monkeypatch):
     """Плановая уборка — раз в 10 минут, но поток промахов успел бы занять диск раньше:
-    записано больше пятой части предела — уборка вне очереди (Полковник, 28.10.2026)."""
+    записано больше пятой части предела — уборка вне очереди (аудит 28.10.2026)."""
     from app import klipy_media as K
     from app import shared_state
     monkeypatch.setenv("GRADEBOOK_KLIPY_CACHE_MB", "16")

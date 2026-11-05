@@ -64,13 +64,8 @@ OWNER_KEY = "_local:db_owner"
 #У каждого пункта своя причина, и ни один не «на всякий случай»:
 MACHINE_KEYS = (
     "_local:device_id",         #барьер устройства; потеря = ПК снова ждёт одобрения
-    "_local:device_connected",  #состояние того же барьера
     "_local:api_url",           #адрес сервера — свойство установки, а не человека
-    "_local:is_host",           #роль машины в сети колледжа
-    "_local:host_autostart",    #то же самое
-    "_local:login_throttle",    #анти-брутфорс: сброс = обход защиты сменой аккаунта
     "_local:audit_log",         #след безопасности; стереть его сменой аккаунта нельзя
-    "_local:offline_ack",       #разовое согласие на офлайн-режим, свойство установки
 )
 
 #Всё остальное — принадлежит ЧЕЛОВЕКУ и обязано уйти вместе с ним: токены
@@ -151,21 +146,6 @@ def connect(path: str, key: str = "", timeout: int = 10):
     except Exception as e:                          # noqa: BLE001
         _LOG.warning("[local-db] PRAGMA не применились: %s", e)
     return conn
-
-
-def use_named_rows(conn) -> None:
-    """Обращаться к колонкам по ИМЕНИ, а не по номеру, — на любом драйвере.
-
-    ⚠️ `sqlite3.Row` соединению SQLCipher НЕ подходит: драйвер другой, и попытка
-    отдаёт «Row() argument 1 must be sqlite3.Cursor, not sqlcipher3.dbapi2.Cursor».
-    Ошибка вылезает не в момент присваивания, а на первом же чтении строки — то есть
-    далеко от места, где сделано неверное предположение. Берём фабрику у ТОГО ЖЕ
-    модуля, что и соединение."""
-    import sys
-    mod = sys.modules.get(type(conn).__module__)
-    row = getattr(mod, "Row", None)
-    if row is not None:
-        conn.row_factory = row
 
 
 def encrypt_in_place(path: str, key: str) -> bool:
@@ -293,7 +273,8 @@ def opens(path: str, key: str = "", plain_migrates: bool = True) -> bool:
         drv = sqlite3
         if key:
             try:
-                import sqlcipher3 as drv
+                import sqlcipher3
+                drv = sqlcipher3
             except Exception:                       # noqa: BLE001
                 key = ""
         con = drv.connect(path)

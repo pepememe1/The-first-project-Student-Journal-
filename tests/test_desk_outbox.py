@@ -243,7 +243,7 @@ def test_pending_keys_protect_rows_from_the_mirror(outbox):
            {"id": "G1", "base_updated_at": "T0", "updated_at": "L1"})
     _queue(outbox, "PUT", "/web/teacher/lesson/L-7", {"topic": "x"},
            {"id": "L-7", "base_updated_at": "T0", "updated_at": "L2"})
-    assert outbox.pending_keys() == {("grades", "G1"), ("lessons", "L-7")}
+    assert outbox.mirror_guard()["keys"] == {("grades", "G1"), ("lessons", "L-7")}
 
 
 def test_mirror_does_not_overwrite_a_row_with_an_unsent_edit(outbox):
@@ -262,7 +262,7 @@ def test_mirror_does_not_overwrite_a_row_with_an_unsent_edit(outbox):
              "grade": "2", "updated_at": "T5"},
             {"id": "G2", "student_f": "Петров", "student_n": "Пётр", "lesson_id": "L",
              "grade": "4", "updated_at": "T5"}]}
-        n = local_mirror.apply_changes(db, changes, skip=outbox.pending_keys())
+        n = local_mirror.apply_changes(db, changes, skip=outbox.mirror_guard()["keys"])
         db.commit()
         assert n == 1, "строку с неотправленной правкой зеркало перезаписало"
     finally:

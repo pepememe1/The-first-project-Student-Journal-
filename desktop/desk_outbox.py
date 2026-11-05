@@ -144,7 +144,8 @@ _DDL = (
         created_at TEXT NOT NULL,
         PRIMARY KEY (row_key, base_seq))""",
     #Карантин восстановления (21.10.2026): строки, которые копия видела на бою, а бой
-    #после восстановления из резервной копии их уже не знает. См. `quarantine_rows`.
+    #после восстановления из резервной копии их уже не знает. См. `stage_quarantine` и
+    #`finalize_quarantine`.
     """CREATE TABLE IF NOT EXISTS desk_restore_quarantine (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         login TEXT NOT NULL,
@@ -299,7 +300,7 @@ def mark_ready(seq: int, response: dict) -> None:
                 bs = response.get("base_seq")
                 base_seq = None if bs is None else int(bs)
         body = it["body"]
-        extra = {}
+        extra: dict = {}
         if spec.get("create") and row_key:
             extra["id"] = row_key
         if spec.get("term") and response.get("year") and response.get("semester"):
@@ -346,21 +347,6 @@ def counts(login: str) -> dict:
             "conflicts": by.get("conflict", 0),
             "rejected": by.get("rejected", 0),
             "restored_away": int(away[0]["n"]) if away else 0}
-
-
-def pending_keys(login: str = "") -> set:
-    """{(таблица, ключ строки)} — строки, которые зеркалу трогать нельзя: по ним в очереди
-    есть правка (ещё не дошла, в конфликте или отвергнута и не разобрана)."""
-    try:
-        with _tx() as c:
-            sql = "SELECT tbl, row_key FROM desk_outbox WHERE row_key != ''"
-            if login:
-                sql += " AND login = :l"
-            rows = _rows(c, sql, l=login)
-    except Exception as e:      # noqa: BLE001
-        _LOG.warning(f"[outbox] ключи ожидающих правок не прочитались: {e}")
-        return set()
-    return {(r["tbl"], r["row_key"]) for r in rows}
 
 
 def mirror_guard(login: str = "") -> dict:
@@ -500,7 +486,7 @@ def stage_quarantine(login: str, rows: list) -> None:
     снимок уже с частично переписанной копии, и только первая запись хранит то, что было.
     ⚠️ Только среди снимков: неразобранная запись прошлого восстановления (`staged = 0`)
     новый снимок НЕ глушит — иначе второе восстановление теряло бы свой исходник
-    (Полковник, 21.10.2026)."""
+    (аудит 21.10.2026)."""
     if not rows:
         return
     with _tx() as c:
@@ -522,7 +508,7 @@ def finalize_quarantine(login: str, current: dict, keep=frozenset(),
     боя); `keep` — ключи с правкой в очереди: их судьбу решает обычный разбор конфликта;
     `restored_top` — наибольший номер восстановленной нумерации (ниже перескока).
 
-    🔥 «Бой потерял» и «копия отстала» — разные события (Полковник, 21.10.2026). Ноутбук,
+    🔥 «Бой потерял» и «копия отстала» — разные события (аудит 21.10.2026). Ноутбук,
     неделю пролежавший офлайн, после восстановления видит десятки «расхождений», и все они —
     его собственная старина: бой их не терял, а получил НОВЕЕ. Показывать их значит
     предложить «Вернуть» устаревшее поверх чужой работы. Различаем по номерам ОДНОЙ
@@ -580,7 +566,7 @@ def release_quarantined(qid: int, login: str, action: str) -> dict:
 
     ⚠️ «Вернуть» уходит со СВЕРКОЙ ВЕРСИИ — базой служит номер строки боя, который человек
     видел на экране рядом со своим значением. Изменили строку с тех пор — бой ответит
-    конфликтом, и решать снова человеку, а не тихо затереть чужое (Полковник)."""
+    конфликтом, и решать снова человеку, а не тихо затереть чужое (аудит)."""
     with _tx() as c:
         rows = _rows(c, """SELECT * FROM desk_restore_quarantine
                            WHERE id = :i AND login = :l AND staged = 0""",

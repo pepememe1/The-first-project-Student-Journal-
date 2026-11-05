@@ -33,7 +33,7 @@ test_tracker.py — трекер задач беседы (05.10.2026, прось
   • убрать `db.flush()` после применённой операции → три теста «одной пачкой» (06.10.2026);
   • убрать `seen` у колонок новой работы → `test_duplicate_column_ids_in_one_work_do_not_break_the_save`.
 
-⚔️ ПОЛКОВНИК (06.10.2026) нашёл три правила прав БЕЗ охраняющего теста — мутация каждого
+⚔️ АУДИТ (06.10.2026) нашёл три правила прав БЕЗ охраняющего теста — мутация каждого
 проходила зелёной при 42 тестах — и права, прочитанные ДО замка записи. Ещё четырнадцать
 порч, каждая проверена прогоном (06.10.2026, все пойманы):
   • не сверять беседу комментария при удалении → `test_comment_of_another_conversation_cannot_be_deleted`;
@@ -45,7 +45,7 @@ test_tracker.py — трекер задач беседы (05.10.2026, прось
   • читать строку настроек до замка либо писать настройки вовсе без него (две порчи) →
     `test_two_fast_clicks_on_the_switch_do_not_break_the_first_enable`;
   • не перечитывать роль владельца под замком → `test_ownership_lost_while_the_switch_waits`
-    (второй проход Полковника, 07.10.2026);
+    (второй проход аудита, 07.10.2026);
   • убрать учёт работы пачки (`b.spend`) у смены типа колонки или у меток работы →
     `test_one_save_cannot_rewrite_the_whole_tracker_many_times`;
   • слать письмо прежнему исполнителю → `test_unassigned_and_reassigned_in_one_save_sends_no_second_letter`;
@@ -854,7 +854,7 @@ def test_comments_are_added_by_any_member_and_deleted_by_author(client, cast):
     assert _save(client, cast, "b", [{"op": "comment.delete", "id": cid}])["applied"] == 1
 
 
-# ── находки Полковника (06.10.2026): права без охраны, гонка прав, кривой ввод ────────
+# ── находки аудита (06.10.2026): права без охраны, гонка прав, кривой ввод ────────
 
 def _second_conversation(client, cast, **settings):
     """Вторая беседа того же владельца с включённым трекером; участник в ней — «чужой»
@@ -953,7 +953,7 @@ def _race(monkeypatch, change):
 
 
 def test_tracker_switched_off_while_the_save_waits_is_refused(client, cast, monkeypatch):
-    """🔒 Инварианты §4.26 и §4.29 (нашёл Полковник). Настройки и права читались ДО замка
+    """🔒 Инварианты §4.26 и §4.29 (нашёл аудит). Настройки и права читались ДО замка
     записи и под ним не перечитывались: владелец выключал трекер, пока чужое сохранение
     ждало очереди, — и пачка всё равно применялась, уже в выключенный трекер."""
     from app.models import TrackerSettings
@@ -1014,7 +1014,7 @@ def test_ownership_lost_while_the_switch_waits(client, cast, monkeypatch):
     """Владение передали, пока тумблер прежнего владельца ждал замок, — настройку он уже
     не меняет. Роль читается и до замка (чтобы не владельцу не занимать очередь записи), и
     под ним; второе чтение без этого теста выглядело «дублем», который просится на вынос
-    (нашёл Полковник вторым проходом, 07.10.2026)."""
+    (нашёл аудит вторым проходом, 07.10.2026)."""
     from app.models import ConversationParticipant
     _enable(client, cast)
     fired = _race(monkeypatch, lambda db: db.query(ConversationParticipant).filter(
@@ -1091,7 +1091,7 @@ def test_deleted_and_recreated_task_is_a_new_assignment(client, cast):
 def test_unassigned_and_reassigned_in_one_save_sends_no_second_letter(client, cast):
     """Сняли и вернули того же исполнителя двумя операциями ОДНОЙ пачки — назначения не
     случилось: задача у человека была и до сохранения. Письмо получает только тот, кого
-    этой пачкой назначили впервые (нашёл Полковник)."""
+    этой пачкой назначили впервые (нашёл аудит)."""
     pid, cols = _board(client, cast)
     tid = _id("t")
     _save(client, cast, "owner", [{"op": "task.create", "id": tid, "column_id": cols["todo"],

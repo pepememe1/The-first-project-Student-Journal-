@@ -1,0 +1,94 @@
+Фрагменты, вырезанные из data/audit.py (ревью: защита от перебора и просмотр журнала прежнего Qt-экрана; вход из программы идёт через сервер, у него своя защита (server/app/throttle.py)).
+Архив: не исполняется, не импортируется, не проверяется. Вернуть — вставить обратно в модуль.
+
+# ── из data/audit.py: MAX_FAILS (строки 35–36 до переноса), ревью 30.10.2026 ──
+#Порог и время блокировки при переборе
+MAX_FAILS = 7            #сколько неверных попыток допускаем
+
+# ── из data/audit.py: LOCK_SECONDS (строки 37–37 до переноса), ревью 30.10.2026 ──
+LOCK_SECONDS = 300       #на сколько блокируем логин после превышения (5 минут)
+
+# ── из data/audit.py: _THROTTLE_KEY (строки 41–41 до переноса), ревью 30.10.2026 ──
+_THROTTLE_KEY = "login_throttle"  # словарь login -> {fails, locked_until}
+
+# ── из data/audit.py: _LEGACY_THROTTLE (строки 49–49 до переноса), ревью 30.10.2026 ──
+_LEGACY_THROTTLE = app_paths.data_file("login_throttle.json")
+
+# ── из data/audit.py: read_events (строки 122–129 до переноса), ревью 30.10.2026 ──
+def read_events(limit: int = 200) -> list:
+    """Возвращает последние записи журнала (для просмотра в «Мониторинге»)."""
+    try:
+        _migrate_once()
+        items = _ds().local_get(_AUDIT_KEY, []) or []
+        return list(items[-limit:])
+    except Exception:
+        return []
+
+# ── из data/audit.py: _load_throttle (строки 132–139 до переноса), ревью 30.10.2026 ──
+#Анти-брутфорс (лимит попыток + временная блокировка)
+def _load_throttle() -> dict:
+    try:
+        _migrate_once()
+        data = _ds().local_get(_THROTTLE_KEY, {})
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+# ── из data/audit.py: _save_throttle (строки 142–146 до переноса), ревью 30.10.2026 ──
+def _save_throttle(data: dict):
+    try:
+        _ds().local_set(_THROTTLE_KEY, data)
+    except Exception as e:
+        log.get("audit").warning(f"[audit] не удалось сохранить состояние блокировок: {e}")
+
+# ── из data/audit.py: is_locked (строки 149–166 до переноса), ревью 30.10.2026 ──
+def is_locked(login: str) -> tuple:
+    """
+    Возвращает (locked: bool, seconds_left: int).
+    Блокировка хранится в зашифрованной БД программы, поэтому переживает перезапуск —
+    иначе перебор обходился бы простым рестартом.
+    """
+    login = (login or "").strip().lower()
+    if not login:
+        return False, 0
+    data = _load_throttle()
+    rec = data.get(login)
+    if not rec:
+        return False, 0
+    locked_until = rec.get("locked_until", 0)
+    left = int(locked_until - time.time())
+    if left > 0:
+        return True, left
+    return False, 0
+
+# ── из data/audit.py: register_failure (строки 169–187 до переноса), ревью 30.10.2026 ──
+def register_failure(login: str):
+    """Фиксирует неудачную попытку. По достижении порога — ставит блокировку."""
+    login = (login or "").strip().lower()
+    if not login:
+        return
+    data = _load_throttle()
+    #locked_until — это Unix-метка (float от time.time()), поэтому инициализируем
+    #0.0, а не 0: иначе тип значения словаря выводится как int и присваивание
+    #float'а ниже считается ошибкой типов.
+    rec = data.get(login, {"fails": 0, "locked_until": 0.0})
+    #если прошлая блокировка истекла — счётчик начинается заново
+    if rec.get("locked_until", 0) and rec["locked_until"] < time.time():
+        rec = {"fails": 0, "locked_until": 0.0}
+    rec["fails"] = rec.get("fails", 0) + 1
+    if rec["fails"] >= MAX_FAILS:
+        rec["locked_until"] = time.time() + LOCK_SECONDS
+        rec["fails"] = 0
+    data[login] = rec
+    _save_throttle(data)
+
+# ── из data/audit.py: register_success (строки 190–198 до переноса), ревью 30.10.2026 ──
+def register_success(login: str):
+    """Сбрасывает счётчик неудач после удачного входа."""
+    login = (login or "").strip().lower()
+    if not login:
+        return
+    data = _load_throttle()
+    if login in data:
+        data.pop(login, None)
+        _save_throttle(data)

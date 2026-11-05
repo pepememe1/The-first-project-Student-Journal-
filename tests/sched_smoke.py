@@ -12,11 +12,10 @@ sched_smoke.py — ЖИВАЯ проверка парсера расписани
 import sys
 import os
 
-#запускаемся из tests/ — добавим корень и его папки в путь, как делает pytest.ini
+#Запуск из tests/: корень репозитория нужен в пути, чтобы найти пакет schedule.
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-for p in (_ROOT, os.path.join(_ROOT, "data")):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
 
 #на Windows консоль может быть cp1251 — попросим UTF-8, иначе кириллица «крякает»
 try:
@@ -25,12 +24,13 @@ except Exception:
     pass
 
 import schedule.parser as p
-from schedule.model import DEFAULT_PAIR_TIMES
+
+_COLLEGE_URL = p.BASE_URL + p.CATEGORIES[p.DEFAULT_CATEGORY]["dir"]
 
 
 def main():
     try:
-        idx = p.fetch_text(p.COLLEGE_INDEX)
+        idx = p.fetch_text(p.category_index_url())
     except Exception as e:
         print(f"⚠️  Портал недоступен ({e}). Это не ошибка парсера — проверьте сеть.")
         return 1
@@ -43,7 +43,7 @@ def main():
         return 1
 
     name, href = groups[0]
-    page = p.fetch_text(p.BASE_URL + p.COLLEGE_DIR + href)
+    page = p.fetch_text(_COLLEGE_URL + href)
     gs = p.parse_group_page(page, name=name, href=href)
     print(f"\n📚 Группа {name}: недели {sorted(gs.weeks.keys())}, "
           f"предметов {len(gs.subjects())}")
@@ -61,7 +61,7 @@ def main():
     tindex = {}
     for n, h in groups[:5]:
         try:
-            g = p.parse_group_page(p.fetch_text(p.BASE_URL + p.COLLEGE_DIR + h), name=n)
+            g = p.parse_group_page(p.fetch_text(_COLLEGE_URL + h), name=n)
         except Exception:
             continue
         p._index_teachers(tindex, n, g)

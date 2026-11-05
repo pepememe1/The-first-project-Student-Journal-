@@ -24,7 +24,7 @@ def test_second_start_on_the_same_data_dir_is_refused(tmp_path, monkeypatch):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="именованный mutex есть только в Windows")
 def test_after_an_update_the_new_copy_waits_for_the_old_one_to_exit(tmp_path, monkeypatch):
-    """Возражение Полковника 29.09.2026: прежняя копия запускает обновлённую и только
+    """Возражение аудита 29.09.2026: прежняя копия запускает обновлённую и только
     потом выходит. Без ожидания новая упиралась бы в её замок и молча закрывалась."""
     import ctypes
     import threading

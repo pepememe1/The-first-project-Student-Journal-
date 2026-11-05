@@ -209,7 +209,8 @@ def free_rooms(db, editing_group: str, week, day: str, pair_no) -> dict:
         week, pair_no = int(week), int(pair_no)
     except (TypeError, ValueError):
         return {"building": building, "rooms": []}
-    seen, busy = {}, set()
+    seen: dict = {}
+    busy: set = set()
     for g, sched in schedules.items():
         for w, d, pn, lesson in _iter_slots(sched):
             room = (lesson.get("room") or "").strip()

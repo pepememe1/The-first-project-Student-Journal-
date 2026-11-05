@@ -124,17 +124,19 @@ class _Box:
     def __init__(self):
         self.app_ok, self.site_ok, self.hard, self.pause = True, True, False, False
         self.restarts, self.alarms, self.site_probes = [], [], 0
+        self.caddy_inside = None
 
     def site(self):
         self.site_probes += 1
         return self.site_ok
 
     def health(self):
+        inside = None if self.caddy_inside is None else (lambda: self.caddy_inside)
         return alarm_watch.Health(
             lambda: self.app_ok, self.site, restart=self.restarts.append,
             raise_alarm=lambda kind, title, lines, **k: self.alarms.append(title),
             hard_switch_on=lambda: self.hard, paused=lambda now: self.pause,
-            disk_free_pct=lambda: 50.0)
+            disk_free_pct=lambda: 50.0, probe_caddy_local=inside)
 
 
 def test_three_misses_restart_once_then_recovery_is_reported():
@@ -171,6 +173,124 @@ def test_one_miss_is_not_an_alarm_and_pause_or_hard_switch_hold_the_hand():
     for t in range(alarm_watch.FAILS_TO_ACT):
         h.tick(60.0 * t)
     assert box.restarts == ["caddy"]
+
+
+def test_outside_outage_does_not_restart_a_live_caddy():
+    """03.11.2026: пропала сеть хостинга, а сторож перезапустил исправный Caddy.
+
+    Обратный ход: убери ветку `alive_inside` в `Health._step` — перезапуск вернётся.
+    """
+    box = _Box()
+    box.caddy_inside = True
+    h = box.health()
+    box.site_ok = False
+    for t in range(alarm_watch.FAILS_TO_GIVE_UP + 3):
+        h.tick(60.0 * t)
+    assert box.restarts == []
+    assert len(box.alarms) == 1 and "сеть хостинга" in box.alarms[0]
+    box.site_ok = True
+    h.tick(60.0 * 20)
+    assert box.alarms[-1] == "Сайт снова открывается"
+
+
+def test_caddy_that_dies_during_an_outage_is_restarted_and_watched_from_then():
+    box = _Box()
+    box.caddy_inside = True
+    h = box.health()
+    box.site_ok = False
+    t = 0
+    for _ in range(alarm_watch.FAILS_TO_ACT + 4):
+        h.tick(60.0 * t)
+        t += 1
+    box.caddy_inside = False
+    h.tick(60.0 * t)
+    t += 1
+    assert box.restarts == ["caddy"]
+    #«Не поднимается» — через пять промахов после перезапуска, а не от начала сбоя.
+    for _ in range(alarm_watch.FAILS_TO_GIVE_UP - alarm_watch.FAILS_TO_ACT - 1):
+        h.tick(60.0 * t)
+        t += 1
+    assert not [a for a in box.alarms if "после перезапуска" in a]
+    h.tick(60.0 * t)
+    assert [a for a in box.alarms if "после перезапуска" in a]
+    assert box.restarts == ["caddy"]
+
+
+def test_production_watch_asks_caddy_inside_by_the_site_name(monkeypatch):
+    """Без этой проводки ветка «сеть хостинга» в бою не сработала бы ни разу."""
+    asked = []
+    monkeypatch.setattr(alarm_watch, "_probe_local_site", lambda host: asked.append(host) or True)
+    h = alarm_watch.make_health("https://gb.example/health")
+    assert h.probe_caddy_local() is True
+    assert asked == ["gb.example"]
+
+
+def _tls_server(status: bytes, cert_name: str, tmp_path):
+    """Одноразовый TLS-сервер на 127.0.0.1 с самоподписанным сертификатом на `cert_name`."""
+    import datetime
+    import socket
+    import ssl
+    import threading
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cert_name)])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+            .public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(minutes=5))
+            .not_valid_after(now + datetime.timedelta(days=1))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(cert_name)]), critical=False)
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .sign(key, hashes.SHA256()))
+    cert_pem = tmp_path / "cert.pem"
+    key_pem = tmp_path / "key.pem"
+    cert_pem.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    key_pem.write_bytes(key.private_bytes(serialization.Encoding.PEM,
+                                          serialization.PrivateFormat.PKCS8,
+                                          serialization.NoEncryption()))
+    server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_ctx.load_cert_chain(cert_pem, key_pem)
+    listener = socket.create_server(("127.0.0.1", 0))
+    seen = {}
+
+    def serve():
+        conn, _ = listener.accept()
+        try:
+            with server_ctx.wrap_socket(conn, server_side=True) as tls:
+                seen["request"] = tls.recv(1024).decode("ascii", "replace")
+                tls.sendall(b"HTTP/1.1 " + status + b"\r\nContent-Length: 0\r\n\r\n")
+        except (OSError, ssl.SSLError):
+            pass                     # клиент отверг сертификат и оборвал рукопожатие
+        finally:
+            listener.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    client_ctx = ssl.create_default_context(cafile=str(cert_pem))
+    return listener.getsockname()[1], client_ctx, seen
+
+
+@pytest.mark.parametrize("status, cert_name, expected", [
+    (b"200 OK", "gb.example", True),
+    (b"502 Bad Gateway", "gb.example", False),
+    (b"200 OK", "other.example", False),      # чужой сертификат — снаружи сайт тоже не открыть
+])
+def test_inside_probe_speaks_tls_with_the_site_name(tmp_path, status, cert_name, expected):
+    port, ctx, seen = _tls_server(status, cert_name, tmp_path)
+    assert alarm_watch._probe_local_site("gb.example", port=port, context=ctx) is expected
+    if expected:
+        assert seen["request"].startswith("GET /health HTTP/1.1\r\nHost: gb.example\r\n")
+
+
+def test_inside_probe_says_no_when_nothing_listens():
+    import socket
+    with socket.create_server(("127.0.0.1", 0)) as s:
+        port = s.getsockname()[1]
+    assert alarm_watch._probe_local_site("gb.example", port=port) is False
 
 
 def test_silent_watch_is_an_alert_in_the_evening_letter():
