@@ -163,7 +163,7 @@ def build(src: pathlib.Path, out: pathlib.Path) -> None:
 
     headings = [ln[3:].strip() for ln in lines if ln.startswith("## ")]
     i = 0
-    para_buf = []
+    para_buf: list[str] = []
     toc_done = False
 
     def flush_para():
@@ -207,9 +207,8 @@ def build(src: pathlib.Path, out: pathlib.Path) -> None:
             add_table(doc, lines[i:j])
             i = j
             continue
-        elif re.match(r"^\s*(- |\d+\. )", ln):
+        elif m := re.match(r"^(\s*)(- |(\d+)\. )(.*)$", ln):
             flush_para()
-            m = re.match(r"^(\s*)(- |(\d+)\. )(.*)$", ln)
             level = len(m.group(1)) // 2
             marker = "•" if m.group(2) == "- " else m.group(3) + "."
             text = [m.group(4)]

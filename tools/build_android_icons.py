@@ -79,7 +79,7 @@ def _fit(logo: Image.Image, canvas: int, margin: float) -> Image.Image:
     w, h = logo.size
     scale = min(inner / w, inner / h)
     resized = logo.resize((max(1, round(w * scale)), max(1, round(h * scale))),
-                          Image.LANCZOS)
+                          Image.Resampling.LANCZOS)
     out = Image.new("RGBA", (canvas, canvas), (0, 0, 0, 0))
     out.paste(resized, ((canvas - resized.width) // 2, (canvas - resized.height) // 2),
               resized)
@@ -109,7 +109,7 @@ def _rebuild_splashes(logo: Image.Image) -> int:
         target = max(1, int(round(min(w, h) * 0.20)))
         scale = min(target / logo.width, target / logo.height)
         mark = logo.resize((max(1, round(logo.width * scale)),
-                            max(1, round(logo.height * scale))), Image.LANCZOS)
+                            max(1, round(logo.height * scale))), Image.Resampling.LANCZOS)
         canvas.alpha_composite(mark, ((w - mark.width) // 2, (h - mark.height) // 2))
         canvas.save(path)
         count += 1

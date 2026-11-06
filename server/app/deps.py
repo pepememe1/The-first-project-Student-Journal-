@@ -10,7 +10,7 @@ from .models import User, AuthSession
 from . import audit, config, events, throttle, connect
 
 
-def ensure_device_allowed(request: Request, db: Session, user: User = None):
+def ensure_device_allowed(request: Request | None, db: Session, user: User | None = None):
     """Барьер подтверждения устройства: пускаем только одобренные ПК и сам хост.
 
     Применяется ко ВСЕМ защищённым эндпоинтам (через get_current_user) и ко входу
@@ -55,7 +55,7 @@ def ensure_device_allowed(request: Request, db: Session, user: User = None):
                "и введите код, который выдаст администратор.")
 
 
-def is_web_client(request: Request) -> bool:
+def is_web_client(request: Request | None) -> bool:
     """Пришёл ли запрос из БРАУЗЕРА (веб-версия), а не из десктоп-проги.
 
     Веб-клиент помечает себя заголовком `X-Client: web` (см. фронтенд api/client.js).
@@ -84,7 +84,7 @@ def is_web_client(request: Request) -> bool:
     return (request.headers.get("x-client", "") or "").strip().lower() in ("web", "android")
 
 
-def device_barrier_applies(request: Request, role: str) -> bool:
+def device_barrier_applies(request: Request | None, role: str) -> bool:
     """Нужно ли для этого запроса проверять одобрение устройства.
 
     Политика веба (согласована с заказчиком, §11 CLAUDE.md): в браузере и в мобильном
@@ -117,8 +117,7 @@ def device_barrier_applies(request: Request, role: str) -> bool:
     return True
 
 
-def get_current_user(authorization: str = Header(None),
-                     request: Request = None,
+def get_current_user(request: Request, authorization: str = Header(None),
                      db: Session = Depends(get_db)) -> User:
     """Достаёт пользователя по токену из заголовка Authorization: Bearer <token>."""
     if not authorization or not authorization.lower().startswith("bearer "):

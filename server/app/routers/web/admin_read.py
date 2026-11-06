@@ -123,7 +123,7 @@ def admin_group_hours(group: str = Query(...), year: str = Query(""), semester: 
     if grp is None or grp.deleted:
         raise HTTPException(status_code=404, detail="Группа не найдена")
     lessons = W.group_lessons(db, group, year=ty, semester=ts)
-    by_subject = {}
+    by_subject: dict[str, list] = {}
     for l in lessons:
         by_subject.setdefault(l.subject, []).append(l)
     #Назначения преподов на эту группу за термин — одним запросом, не по одному на предмет.

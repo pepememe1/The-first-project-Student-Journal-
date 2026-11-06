@@ -21,9 +21,10 @@ postgresql` отвечал inactive), а ветка PostgreSQL не провер
 """
 import importlib
 import re
+from typing import TYPE_CHECKING
 
 from sqlalchemy import create_engine, event
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Mapped, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from .config import DATABASE_URL, DB_KEY
@@ -192,6 +193,12 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 class Base(DeclarativeBase):
     """Общая база моделей. Класс, а не `declarative_base()`: для проверки типов прежняя
     база была безымянной, и каждая колонка читалась как Column[str] вместо str (05.11.2026)."""
+
+    if TYPE_CHECKING:
+        #Только для проверки типов, во время работы этой строки нет. Колонку заводит цикл
+        #в конце models.py и только моделям SYNC_MODELS; у остальных обращение к ней
+        #упадёт AttributeError, а mypy этого не увидит — цена одного цикла вместо 11 копий.
+        change_seq: Mapped[int]
 
 
 def get_db():

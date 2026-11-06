@@ -6,6 +6,8 @@ write.py — ЗАПИСЬ (Phase B): оценки и занятия препод
 одновременной работе). Общий роутер и хелперы — в `_common.py`; порядок
 регистрации маршрутов задаёт `__init__.py`.
 """
+from typing import Any
+
 from ._common import *      # noqa: F401,F403 — общий router, модели, хелперы
 #Риск отчисления пересчитывается хвостом простановки оценки. Импорт односторонний
 #(curator НЕ импортирует write), поэтому цикла нет.
@@ -554,7 +556,7 @@ def teacher_journal_export(group: str = Query(...), subject: str = Query(...),
     return _file_response(data, f"Журнал_{group}_{subject}_{ty}_{ts}", fmt)
 
 
-def _compose_name(name_in: str, patronymic: str) -> tuple:
+def _compose_name(name_in: str | None, patronymic: str | None) -> tuple:
     """Возвращает (key_name, patronymic). key_name = «Имя Отчество» — это КЛЮЧ оценок
     и синка (grades.student_n, stud:surname|name|group), его формат менять нельзя.
 
@@ -728,9 +730,12 @@ def _rekey_student_grades(db: Session, old_f: str, old_n: str,
         return 0
     now = _now_iso()
     touched = 0
-    for model in (Grade, TermGrade):
-        rows = db.query(model).filter(model.student_id == student_id).all()             if student_id else             db.query(model).filter(model.student_f == old_f,
-                                   model.student_n == old_n).all()
+    grade_models: tuple[Any, ...] = (Grade, TermGrade)   #у обеих одни и те же поля ФИО
+    for model in grade_models:
+        rows = (db.query(model).filter(model.student_id == student_id).all()
+                if student_id else
+                db.query(model).filter(model.student_f == old_f,
+                                       model.student_n == old_n).all())
         for r in rows:
             if r.student_f == new_f and r.student_n == new_n:
                 continue                      #уже актуально — метку не трогаем
@@ -1300,7 +1305,7 @@ def _portal_subject_teachers(snap) -> dict:
     подсказки разошлись бы с `Group.subjects`, куда предметы кладёт bind-subjects.
     """
     from collections import defaultdict
-    out = defaultdict(lambda: defaultdict(int))
+    out: defaultdict[tuple, defaultdict[str, int]] = defaultdict(lambda: defaultdict(int))
     for gname, gsched in (snap.groups or {}).items():
         for _week, _day, ls in gsched.all_lessons():
             subject = W.strip_subgroup_tag(getattr(ls, "subject", "") or "")
@@ -1374,11 +1379,12 @@ def admin_teacher_suggestions(group: str = Query(""),
         subject = W.strip_subgroup_tag(r.subject or "")
         by_teacher = portal.get((r.group_name, subject), {})
         cur = r.teacher_id or ""
-        entry = {"group": r.group_name, "subject": r.subject,
-                 "hours_id": r.id,
-                 "current_teacher_id": cur,
-                 "current_teacher": names.get(cur, ""),
-                 "portal": [], "suggested_teacher_id": "", "state": "no_portal"}
+        entry: dict[str, Any] = {"group": r.group_name, "subject": r.subject,
+                                 "hours_id": r.id,
+                                 "current_teacher_id": cur,
+                                 "current_teacher": names.get(cur, ""),
+                                 "portal": [], "suggested_teacher_id": "",
+                                 "state": "no_portal"}
 
         for raw, cnt in sorted(by_teacher.items(), key=lambda kv: -kv[1]):
             m = seen.get(raw) or {}
@@ -1592,7 +1598,7 @@ def admin_bind_subjects(payload: dict = Body(default={}),
     #Группы, которых в свежем снимке расписания больше нет. Считаем их ТОЛЬКО когда снимок
     #полный (`building` — это «индекс ещё достраивается», и половина групп в нём просто не
     #успела появиться: объявить их пропавшими значило бы соврать).
-    stale = []
+    stale: list[dict] = []
     if not building:
         live = set(snap.groups)
         for g in db.query(Group).filter(Group.deleted == False).all():   # noqa: E712
@@ -1610,7 +1616,7 @@ def admin_bind_subjects(payload: dict = Body(default={}),
 #Список специальностей меняется на сайте колледжа редко — TTL-кэш в памяти процесса
 #(тот же приём, что schedule_web.py уже применяет для похожей задачи: внешний сайт,
 #не свои данные, дёргать его на каждый клик в диалоге импорта незачем).
-_ESSTU_SPECIALTIES_CACHE = {"ts": 0.0, "data": []}
+_ESSTU_SPECIALTIES_CACHE: dict[str, Any] = {"ts": 0.0, "data": []}
 _ESSTU_SPECIALTIES_TTL = 3 * 3600
 
 

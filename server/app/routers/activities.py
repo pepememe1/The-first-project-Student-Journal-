@@ -21,6 +21,7 @@ activities.py — «Активности» в беседах (docs/done/PLAN-ACT
 """
 import re
 from datetime import datetime, timezone
+from typing import Any
 from uuid import uuid4
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
@@ -602,7 +603,7 @@ def _validate_start(db: Session, kind: str, params: dict, user: User) -> dict:
             raise HTTPException(status_code=400, detail="Нужен текст вопроса")
         if len(options) < 2:
             raise HTTPException(status_code=400, detail="Нужно хотя бы два варианта")
-        out = {"question": question, "options": options[:MAX_OPTIONS]}
+        out: dict[str, Any] = {"question": question, "options": options[:MAX_OPTIONS]}
         #Показывать ли итог всем ПОСЛЕ завершения. По умолчанию да: иначе победителя не
         #увидит никто, кроме автора, и подсветка теряет смысл. Обещание даётся ЗАРАНЕЕ —
         #подпись под опросом сообщает об этом до голосования, поэтому раскрытие в конце
@@ -655,7 +656,7 @@ def _validate_start(db: Session, kind: str, params: dict, user: User) -> dict:
 
 
 @router.post("/start")
-def start_activity(payload: dict = Body(...), request: Request = None,
+def start_activity(request: Request, payload: dict = Body(...),
                    user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Запустить активность в беседе. Одна на беседу одновременно (иначе — 409).
 
@@ -743,7 +744,7 @@ def start_activity(payload: dict = Body(...), request: Request = None,
     return out
 
 
-def _plus_seconds(iso: str, secs: int) -> str:
+def _plus_seconds(iso: str, secs: float) -> str:
     from datetime import timedelta
     return (datetime.fromisoformat(iso) + timedelta(seconds=secs)).isoformat()
 
@@ -812,10 +813,10 @@ def _finalize(db: Session, a: Activity, payload: dict, save: bool) -> dict:
     if a.kind in ("quiz", "contest"):
         if a.kind == "contest":
             _persist_contest_results(db, a, payload)
-        rows = db.query(ActivityResult).filter(ActivityResult.activity_id == a.id).all()
-        return {"participants": len(rows),
-                "average": round(sum(float(r.score or 0) for r in rows) / len(rows), 2)
-                if rows else 0}
+        results = db.query(ActivityResult).filter(ActivityResult.activity_id == a.id).all()
+        return {"participants": len(results),
+                "average": round(sum(float(r.score or 0) for r in results) / len(results), 2)
+                if results else 0}
     return {}
 
 
@@ -998,6 +999,7 @@ def control_timer(activity_id: str, payload: dict = Body(...),
         raise HTTPException(status_code=400, detail="Активность уже завершена")
     cur = snap["payload"]
     action = str(payload.get("action") or "")
+    changes: dict[str, Any]
     if action == "pause":
         left = _seconds_left(cur.get("ends_at") or "")
         changes = {"paused": True, "left_s": left}
@@ -1079,7 +1081,7 @@ def vote(activity_id: str, payload: dict = Body(...),
     #Автору опроса (и всем, если он включил открытые голоса) сразу возвращаем
     #распределение: иначе после своего клика он видел бы только «проголосовало N»,
     #а ради распределения ему пришлось бы перезаходить в беседу.
-    out = {"ok": True, "my_choice": choice, "voted_count": len(votes)}
+    out: dict[str, Any] = {"ok": True, "my_choice": choice, "voted_count": len(votes)}
     if public or user.id == a.host_id:
         out["tally"] = tally
     return out
@@ -1178,7 +1180,7 @@ def feedback_summary(activity_id: str, user: User = Depends(get_current_user),
 
 
 @router.post("/feedback/{feedback_id}/report")
-def report_feedback(feedback_id: int, payload: dict = Body(...), request: Request = None,
+def report_feedback(request: Request, feedback_id: int, payload: dict = Body(...),
                     user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Пожаловаться АДМИНУ на отзыв среза понимания.
 
@@ -1351,7 +1353,9 @@ def similar_quizzes(quiz_id: str, user: User = Depends(get_current_user),
 
 def _copy_chain(db: Session, quiz: QuizSet) -> list:
     """Цепочка от корня до этой викторины (оригинал → копия → копия)."""
-    chain, seen, cur = [], set(), quiz
+    chain: list[QuizSet] = []
+    seen: set[str] = set()
+    cur: QuizSet | None = quiz
     while cur is not None and cur.id not in seen:
         seen.add(cur.id)
         chain.append(cur)
@@ -1698,11 +1702,12 @@ def submit_quiz(activity_id: str, payload: dict = Body(...),
                    duration_ms=int(payload.get("duration_ms") or 0))
     snap = activity_state.bump(a.id)
     if snap is not None:
-        done = db.query(ActivityResult).filter(ActivityResult.activity_id == a.id).count()
+        submitted = (db.query(ActivityResult)
+                     .filter(ActivityResult.activity_id == a.id).count())
         _emit(db, a.conversation_id,
               {"type": "activity.state", "activity_id": a.id,
                "conversation_id": a.conversation_id, "seq": snap["seq"],
-               "payload": {"submitted_count": done}})
+               "payload": {"submitted_count": submitted}})
         _emit_host_progress(db, a)
     graded.update(_review(questions, opts, answers, graded["per_question"]))
     return graded
@@ -1849,7 +1854,8 @@ def activity_results(activity_id: str, user: User = Depends(get_current_user),
     if rows:
         users = db.query(User).filter(User.id.in_([r.user_id for r in rows])).all()
         names = {u.id: (user_fio(u) or u.login or u.id) for u in users}
-    items = [{"user_id": r.user_id, "name": names.get(r.user_id, r.user_id),
+    items: list[dict[str, Any]] = [
+             {"user_id": r.user_id, "name": names.get(r.user_id, r.user_id),
               "score": float(r.score or 0), "correct_count": int(r.correct_count or 0),
               "total_count": int(r.total_count or 0),
               #«Выполнено» — сколько заданий человек РЕШАЛ (неверный ответ тоже
@@ -2109,8 +2115,8 @@ def journal(conversation_id: str = Query(...), user: User = Depends(get_current_
         by_act.setdefault(r.activity_id, []).append(r)
     hosts = {}
     if acts:
-        rows = db.query(User).filter(User.id.in_([a.host_id for a in acts])).all()
-        hosts = {u.id: (user_fio(u) or u.login or u.id) for u in rows}
+        host_users = db.query(User).filter(User.id.in_([a.host_id for a in acts])).all()
+        hosts = {u.id: (user_fio(u) or u.login or u.id) for u in host_users}
     quiz_titles = _quiz_titles(db, acts)
     items = []
     for a in acts:
@@ -2139,7 +2145,7 @@ def _quiz_titles(db: Session, acts: list) -> dict:
     if not ids:
         return {}
     rows = db.query(QuizSet).filter(QuizSet.id.in_(list(ids))).all()
-    by_quiz = {q.id: (q.title or "") for q in rows}
+    by_quiz: dict[Any, str] = {q.id: (q.title or "") for q in rows}
     return {a.id: by_quiz.get((a.params or {}).get("quiz_id"), "") for a in acts}
 
 

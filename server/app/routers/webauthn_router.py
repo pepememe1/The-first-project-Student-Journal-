@@ -100,7 +100,7 @@ def register_begin(user: User = Depends(get_current_user), db: Session = Depends
 
 
 @router.post("/register/complete")
-def register_complete(body: dict = Body(...), request: Request = None,
+def register_complete(request: Request, body: dict = Body(...),
                       user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Проверяем созданный ключ и сохраняем публичную часть."""
     challenge = _pop(_K_REG, user.login)
@@ -152,7 +152,7 @@ def login_begin(body: dict = Body(default={}), db: Session = Depends(get_db)):
 
 
 @router.post("/login/complete")
-def login_complete(body: dict = Body(...), request: Request = None, db: Session = Depends(get_db)):
+def login_complete(request: Request, body: dict = Body(...), db: Session = Depends(get_db)):
     """Проверяем подпись challenge публичным ключом и выдаём JWT (как обычный вход)."""
     credential = body.get("credential") or body
     cred_id = credential.get("id") or credential.get("rawId") or ""
@@ -204,7 +204,7 @@ def list_credentials(user: User = Depends(get_current_user), db: Session = Depen
 
 
 @router.post("/credentials/delete")
-def delete_credential(body: dict = Body(...), request: Request = None,
+def delete_credential(request: Request, body: dict = Body(...),
                      user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     row = db.get(WebAuthnCredential, (body.get("id") or ""))
     if row is not None and row.login == user.login:

@@ -259,7 +259,7 @@ def mfa_status(user: User = Depends(get_current_user), db: Session = Depends(get
 
 
 @router.post("/setup")
-def mfa_setup(body: dict = Body(default={}), request: Request = None,
+def mfa_setup(request: Request, body: dict = Body(default={}),
               user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Выдать секрет и строку для аутентификатора. Фактор ЕЩЁ НЕ ДЕЙСТВУЕТ.
 
@@ -311,7 +311,7 @@ def mfa_setup(body: dict = Body(default={}), request: Request = None,
 
 
 @router.post("/confirm")
-def mfa_confirm(body: dict = Body(...), request: Request = None,
+def mfa_confirm(request: Request, body: dict = Body(...),
                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Подтвердить код с телефона и включить фактор. Коды восстановления — ОДИН РАЗ.
 
@@ -351,7 +351,7 @@ def mfa_confirm(body: dict = Body(...), request: Request = None,
 
 
 @router.post("/disable")
-def mfa_disable(body: dict = Body(...), request: Request = None,
+def mfa_disable(request: Request, body: dict = Body(...),
                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Отключить фактор. Требует ДЕЙСТВУЮЩЕГО кода — иначе это не защита.
 
@@ -374,7 +374,7 @@ def mfa_disable(body: dict = Body(...), request: Request = None,
 
 
 @router.post("/recovery/regenerate")
-def mfa_regenerate(body: dict = Body(...), request: Request = None,
+def mfa_regenerate(request: Request, body: dict = Body(...),
                    user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Выдать новый комплект кодов восстановления. Старые перестают действовать все.
 
@@ -462,7 +462,7 @@ def guard_action(db: Session, user: User, code: str, request: Request,
 # ─────────────────────────────────────────────────────────────────────────────────
 
 @router.post("/verify")
-def mfa_verify(body: dict = Body(...), request: Request = None,
+def mfa_verify(request: Request, body: dict = Body(...),
                db: Session = Depends(get_db)):
     """Второй шаг входа: challenge + код → обычная пара токенов.
 
@@ -508,10 +508,11 @@ def mfa_verify(body: dict = Body(...), request: Request = None,
     #Код подтверждён — след «к аккаунту подбирали пароль» гасим: дальше требовать
     #подтверждения на каждое продление сессии значило бы наказывать жертву за атаку.
     throttle.clear_suspicion(user.login)
-    out = _issue_token_pair(db, user, request, trusted=trusted, want_trust=want_trust)
+    pair = _issue_token_pair(db, user, request, trusted=trusted, want_trust=want_trust)
     #Предупреждаем, когда запасных ключей почти не осталось. Молча закончившиеся
     #коды означают, что при потере телефона человек узнает об этом в худший момент.
     if left <= 2:
-        out = dict(out)
+        out = dict(pair)
         out["recovery_left"] = left
-    return out
+        return out
+    return pair

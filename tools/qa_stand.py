@@ -544,7 +544,7 @@ def seed() -> None:
         people = {}
         for login, pwd, role, surname, name, patr, group in ACCOUNTS:
             uid = {"student": f"stud:{login}", "teacher": f"teach:{login}"}.get(role, login)
-            extra = {}
+            extra: dict = {}
             if login == "qa_teacher":
                 extra = {"subjects": [RPM, DB_], "curated_groups": ["К74/1"]}
             elif login == "qa_teacher2":
@@ -566,7 +566,7 @@ def seed() -> None:
                                     teacher_id=owner[s], updated_at=now))
 
         # Студенты: двое с входом (qa_student — отличник, qa_student2 — должник) + без входа.
-        roster = {g: [] for g in GROUPS}
+        roster: dict[str, list[tuple]] = {g: [] for g in GROUPS}
         roster["К74/1"] += [(people["qa_student"], "ex"), (people["qa_student2"], "debt")]
         n = 0
         for g, rows in STUDENTS.items():
@@ -689,7 +689,8 @@ def main() -> int:
     for a in ACCOUNTS:
         print(f"  {a[2]:<10} {a[0]:<12} {a[1]:<24} {a[3]} {a[4]} {a[6]}")
     try:
-        stand.proc.wait()
+        if stand.proc is not None:              #после start() процесс есть всегда
+            stand.proc.wait()
     except KeyboardInterrupt:
         pass
     finally:

@@ -235,7 +235,8 @@ def verify(db, login: str, code: str, request) -> str:
     u = _student(db, login)
     cur = shared_state.get(_K_CODE + login) if u is not None else None
     who = ip or "-"
-    burned_here = bool(cur) and int((cur.get("by_ip") or {}).get(who, 0)) >= MAX_CODE_TRIES
+    burned_here = bool(cur) and cur is not None and int(
+        (cur.get("by_ip") or {}).get(who, 0)) >= MAX_CODE_TRIES
     if not cur or not code or burned_here or not hmac.compare_digest(
             _code_mac(u, code), str(cur.get("mac") or "")):
         throttle.register_failure(ip, login, login_exists=u is not None)

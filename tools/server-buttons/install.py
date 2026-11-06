@@ -27,7 +27,7 @@ SHORTCUTS = (
     ("Жесткий Рубильник", "hard_switch", "powershell.exe", "hard_switch.ps1"),
     ("Рестарт сервера", "restart", "powershell.exe", "restart.ps1"),
     ("Откат бэкап", "rollback", "powershell.exe", "rollback.ps1"),
-    ("Консоль сервера", "console", None, None),
+    ("Консоль сервера", "console", None, ""),     #что и с чем запускать, решает main()
     ("Шпаргалка по серверу", "guide", None, "guide.html"),
 )
 

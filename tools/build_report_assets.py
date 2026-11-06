@@ -46,15 +46,15 @@ def _mascot(name: str, out_name: str) -> str:
     frames, durs = [], []
     for i in range(getattr(im, "n_frames", 1)):
         im.seek(i)
-        fr = im.convert("RGBA").crop(CROP).resize(SIZE, Image.LANCZOS)
+        fr = im.convert("RGBA").crop(CROP).resize(SIZE, Image.Resampling.LANCZOS)
         bg = Image.new("RGBA", SIZE, HERO_BG + (255,))
         bg.alpha_composite(fr)
         frames.append(bg.convert("RGB"))
         durs.append(im.info.get("duration") or 83)
     #ОБЩАЯ палитра на все кадры: своя у каждого кадра дала бы «мерцание» цветов шерсти
     #между кадрами и раздула бы файл.
-    base = frames[len(frames) // 2].quantize(colors=255, method=Image.MEDIANCUT)
-    pal = [f.quantize(palette=base, dither=Image.NONE) for f in frames]
+    base = frames[len(frames) // 2].quantize(colors=255, method=Image.Quantize.MEDIANCUT)
+    pal = [f.quantize(palette=base, dither=Image.Dither.NONE) for f in frames]
     path = os.path.join(OUT, out_name)
     pal[0].save(path, save_all=True, append_images=pal[1:], duration=durs, loop=0,
                 optimize=True, disposal=1)
@@ -98,7 +98,7 @@ def _radar(path: str, size: int = 96) -> str:
         d.ellipse((cx - 4, cy - 4, cx + 4, cy + 4), fill=(14, 95, 107))
         frames.append(im)
     base = frames[0].quantize(colors=64)
-    pal = [f.quantize(palette=base, dither=Image.NONE) for f in frames]
+    pal = [f.quantize(palette=base, dither=Image.Dither.NONE) for f in frames]
     pal[0].save(path, save_all=True, append_images=pal[1:], duration=70, loop=0,
                 optimize=True)
     return path
@@ -120,7 +120,7 @@ def _pulse(path: str, color: tuple, bg: tuple = CARD_BG, size: int = 44) -> str:
         d.ellipse((c - 7, c - 7, c + 7, c + 7), fill=color)
         frames.append(im)
     base = frames[0].quantize(colors=32)
-    pal = [f.quantize(palette=base, dither=Image.NONE) for f in frames]
+    pal = [f.quantize(palette=base, dither=Image.Dither.NONE) for f in frames]
     pal[0].save(path, save_all=True, append_images=pal[1:], duration=60, loop=0,
                 optimize=True)
     return path

@@ -161,7 +161,8 @@ def teacher_students(group: str = Query(...),
     tscale = W.teacher_scale(user)
     out = []
     #Общее для всех студентов группы — один раз на проход (см. `webdata.lesson_scale_map`).
-    allowed, scale_cache = W.group_lesson_ids(db, group), {}
+    allowed = W.group_lesson_ids(db, group)
+    scale_cache: dict = {}
     for s in W.students_in_group(db, group):
         recs = W.student_records(db, s.surname, s.name, group, allowed_lesson_ids=allowed,
                                  student_id=s.id)
@@ -235,7 +236,7 @@ def teacher_summary(user: User = Depends(get_current_user), db: Session = Depend
     tscale = W.teacher_scale(user)
     pairs = W.teacher_assignments(db, user.id, ty, ts)
 
-    by_group = {}
+    by_group: dict[str, set] = {}
     for g, s in pairs:
         by_group.setdefault(g, set()).add(s)
 
@@ -316,5 +317,6 @@ def teacher_grading_scale_apply(payload: dict = Body(...),
     """Сменить шкалу и перевести оценки; `choices` — {id оценки: вариант} для спорных."""
     _require("teacher", user)
     from ... import scale_conversion as SC
-    choices = payload.get("choices") if isinstance(payload.get("choices"), dict) else {}
+    raw = payload.get("choices")
+    choices = raw if isinstance(raw, dict) else {}
     return SC.apply(db, user, _scale_from(payload), {str(k): str(v) for k, v in choices.items()})

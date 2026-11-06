@@ -23,7 +23,7 @@ def directory(role: str = Query("student"), q: str = Query(""), page: int = Quer
     построению: чтобы кого-то скрыть, ничего делать не нужно — нужно явно РАЗРЕШИТЬ.
     Вкладка «Родители» открыта только куратору и администратору, причём куратору видны
     лишь родители его групп."""
-    allowed = ("student", "teacher")
+    allowed: tuple[str, ...] = ("student", "teacher")
     if user.role == "admin" or (user.role == "teacher" and (user.curated_groups or [])):
         allowed += ("parent",)
     #Сам родитель ищет только других родителей — списка студентов и преподавателей у него нет.

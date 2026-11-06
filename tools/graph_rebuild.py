@@ -66,7 +66,7 @@ def main() -> int:
     print(f"      узлов {len(ast['nodes'])} · рёбер {len(ast['edges'])}", flush=True)
 
     print("[3/5] смысловой слой из кэша ...", flush=True)
-    sem = {"nodes": [], "edges": [], "hyperedges": []}
+    sem: dict[str, list] = {"nodes": [], "edges": [], "hyperedges": []}
     try:
         n, e, h, uncached = check_semantic_cache(det.get("files", {}), root=str(ROOT))
         sem = {"nodes": n, "edges": e, "hyperedges": h}
@@ -174,7 +174,7 @@ def _auto_labels(G, communities) -> dict:
     from collections import Counter
     out = {}
     for cid, members in communities.items():
-        folders = Counter()
+        folders: Counter[str] = Counter()
         best, best_deg = "", -1
         for nid in members:
             attrs = G.nodes.get(nid, {}) if hasattr(G, "nodes") else {}

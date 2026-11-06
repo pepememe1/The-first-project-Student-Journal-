@@ -96,14 +96,15 @@ class _StreebogHasher:
     """Обёртка Стрибог-256 под интерфейс hashlib для hmac.new (update/digest/copy)."""
     def __init__(self, data: bytes = b""):
         self._buf = bytearray(data)
-    def update(self, d: bytes):
+    def update(self, d, /) -> None:         #hmac подаёт любой буфер: bytes, memoryview…
         self._buf += d
     def digest(self) -> bytes:
         return _streebog256(bytes(self._buf))
     def hexdigest(self) -> str:
         return self.digest().hex()
-    def copy(self):
+    def copy(self) -> "_StreebogHasher":
         return _StreebogHasher(bytes(self._buf))
+    name = "streebog256"
     digest_size = 32
     block_size = 64
 

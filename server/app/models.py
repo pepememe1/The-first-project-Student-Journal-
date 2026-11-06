@@ -798,7 +798,7 @@ def term_grade_id(student_id: str, subject: str, year: str, semester) -> str:
     return f"{student_id}|{subject}|{year}|{int(semester or 0)}"
 
 
-def is_new_style_key(key: str) -> bool:
+def is_new_style_key(key: str | None) -> bool:
     """Ключ уже в новом формате (начинается с id студента)?
 
     Нужно на приёме push: старый клиент шлёт `Иванова|Мария|L1`, и без распознавания
@@ -808,7 +808,7 @@ def is_new_style_key(key: str) -> bool:
     return (key or "").startswith("stud:")
 
 
-def row_student_id(student_id: str, key: str) -> str:
+def row_student_id(student_id: str | None, key: str | None) -> str:
     """Чья строка оценки — по НЕИЗМЕНЯЕМОМУ id студента, '' — если из строки не понять.
 
     🔥 ЗАЧЕМ (W-04, 26.09.2026). Миграция §12 свела в одно место СБОРКУ ключа, но не

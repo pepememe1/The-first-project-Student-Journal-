@@ -154,7 +154,8 @@ def _installed_versions() -> dict:
             continue
         if not name:
             continue
-        lic = meta.get("License") or ""
+        #`in`, а не `.get`: в описании типа метаданных `.get` появился только с Python 3.12.
+        lic = (meta["License"] if "License" in meta else "") or ""
         if not lic or len(lic) > 80:
             #Часть пакетов кладёт в License весь текст лицензии. Берём классификатор —
             #он короткий и машиночитаемый.

@@ -41,7 +41,7 @@ def run(base: str, accounts: list) -> list[tuple[str, bool, str]]:
     def add(name: str, ok: bool, detail: str = "") -> None:
         out.append((name, ok, detail))
 
-    tokens = {}
+    tokens: dict[str, str] = {}
     for login, password, role, *_ in accounts:
         code, token = _login(base, login, password)
         add("вход: %s (%s)" % (login, role), bool(token), "код %s" % code)
@@ -76,9 +76,10 @@ def run(base: str, accounts: list) -> list[tuple[str, bool, str]]:
     denied("parent", "/web/student/journal")
 
     #Вектор отвечает из базы и без модели (на стенде LLM нет): пустой ответ — поломка.
-    token = tokens.get("student")
-    if token:
-        code, body = _post(base, token, "/web/vector/ask", {"message": "какой у меня средний балл"})
+    student_token = tokens.get("student")
+    if student_token:
+        code, body = _post(base, student_token, "/web/vector/ask",
+                           {"message": "какой у меня средний балл"})
         try:
             text = json.loads(body).get("text", "") if code == 200 else ""
         except ValueError:

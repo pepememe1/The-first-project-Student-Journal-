@@ -28,6 +28,7 @@ verifier.py — «Сверщик»: сверка копии программы �
 """
 import time
 from datetime import datetime, timezone
+from typing import Any
 
 import log
 
@@ -67,8 +68,8 @@ def verify(client) -> dict:
     `ok` — сверка ПРОШЛА (что-то было сравнено и всё сошлось). Не удалось сравнить ничего
     (копия отстаёт на каждой таблице) — это не «сверено», а «пока нечем проверить»."""
     at = datetime.now(timezone.utc).isoformat()
-    result = {"ok": False, "at": at, "checked": [], "skipped": [], "mismatch": [],
-              "error": ""}
+    result: dict[str, Any] = {"ok": False, "at": at, "checked": [], "skipped": [],
+                              "mismatch": [], "error": ""}
     try:
         from desktop import desk_outbox, local_mirror
         srv = client.digest() or {}

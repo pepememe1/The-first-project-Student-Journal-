@@ -32,7 +32,7 @@ def open_direct(user_id: str, user: User = Depends(get_current_user),
 
 
 # ── Список бесед ─────────────────────────────────────────────────────────────────────
-def _preview_out(msg, me_id: str, sender_name: str, att: dict = None,
+def _preview_out(msg, me_id: str, sender_name: str, att: dict | None = None,
                  sender_alias: str = "") -> dict:
     """Сообщение для ПРЕВЬЮ в списке чатов — то же самое, но без цитаты.
 
@@ -127,7 +127,7 @@ def list_chats(user: User = Depends(get_current_user), db: Session = Depends(get
     # ── одна пачка: собеседники личных чатов ───────────────────────────────────────
     direct_ids = [cid for cid in conv_ids
                   if cid in convs and convs[cid].kind == "direct"]
-    peer_of = {}
+    peer_of: dict[str, User | None] = {}
     if direct_ids:
         others = (db.query(ConversationParticipant)
                   .filter(ConversationParticipant.conversation_id.in_(direct_ids),
@@ -449,7 +449,7 @@ def public_channels(q: str = Query(""), user: User = Depends(get_current_user),
     rows = (db.query(Conversation)
             .filter(Conversation.kind == "channel", Conversation.is_public == True).all())  # noqa: E712
     ql = (q or "").strip().lower()
-    out = []
+    out: list[dict] = []
     for c in rows:
         if ql and ql not in (c.title or "").lower():
             continue
@@ -825,7 +825,7 @@ def conversation_info(conv_id: str, user: User = Depends(get_current_user),
         u = urows.get(p.user_id)
         if p.user_id in aliases:
             people.append(_masked_participant(u, p, aliases[p.user_id],
-                                              croles.get(p.custom_role_id, "")))
+                                              croles.get(p.custom_role_id or "", "")))
             continue
         prefs = (u.prefs if u is not None and isinstance(u.prefs, dict) else {})
         st = sm.get(p.user_id, {})
@@ -836,7 +836,7 @@ def conversation_info(conv_id: str, user: User = Depends(get_current_user),
             "custom_role_id": p.custom_role_id or None,
             "custom_role_name": croles.get(p.custom_role_id, "") if p.custom_role_id else "",
             "silenced": bool(p.silenced),          #«/mute» модератора — не путать с muted
-            "online": bool(u) and u.login in onl,
+            "online": u is not None and u.login in onl,
             #Карточка участника в панели «О беседе»: аватар и контекст (группа/предметы).
             "avatar": media_refs.avatar_out(prefs.get("avatar", ""), "u", p.user_id),
             "bio": prefs.get("bio", "") or "",
@@ -936,7 +936,7 @@ def rename_conversation(conv_id: str, payload: dict = Body(...),
         #за всей группой. Второй копии белого списка не заводим — она разошлась бы с
         #первой молча и в опасную сторону.
         from ..me import _sanitize_profile_media
-        box = {"avatar": payload.get("avatar")}
+        box: dict = {"avatar": payload.get("avatar")}
         _sanitize_profile_media(box)
         if box["avatar"] != (conv.avatar or ""):
             conv.avatar = box["avatar"]

@@ -39,7 +39,7 @@ def _group(db: Session, name: str) -> dict:
         User.role == "student", User.group_name == name, User.deleted == False).scalar()  # noqa: E712
     lessons = db.query(func.count(Lesson.id)).filter(
         Lesson.group_name == name, Lesson.deleted == False).scalar()                  # noqa: E712
-    teachers = set()
+    teachers: set[str] = set()
     for t1, t2 in db.query(SubjectHours.teacher_id, SubjectHours.teacher_id_2).filter(
             SubjectHours.group_name == name, SubjectHours.deleted == False):          # noqa: E712
         teachers.update(t for t in (t1, t2) if t)

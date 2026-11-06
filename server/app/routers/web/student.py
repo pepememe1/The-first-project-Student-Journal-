@@ -55,7 +55,7 @@ def student_overview(user: User = Depends(get_current_user), db: Session = Depen
 
     # «Мои предметы» + счётчики + посещаемость (как на главной десктопа).
     from collections import OrderedDict
-    subj_lessons = OrderedDict()
+    subj_lessons: OrderedDict[str, list] = OrderedDict()
     for l in lessons:
         subj_lessons.setdefault(l.subject, []).append(l)
     #⚠️ Живой баг («на Главной 2 предмета, в Журнале 4, в Статистике весь список») —

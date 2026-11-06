@@ -36,7 +36,7 @@ def admin_get_grades_freeze(_admin: User = Depends(require_admin), db: Session =
 
 
 @router.post("/admin/term/grades-freeze")
-def admin_set_grades_freeze(payload: dict = Body(...), request: Request = None,
+def admin_set_grades_freeze(request: Request, payload: dict = Body(...),
                             _admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     """Задать дату заморозки («ДД.ММ») или снять её пустой строкой.
 
@@ -69,7 +69,7 @@ def admin_set_grades_freeze(payload: dict = Body(...), request: Request = None,
 
 
 @router.post("/admin/term/rollover")
-def admin_term_rollover(payload: dict = Body(default={}), request: Request = None,
+def admin_term_rollover(request: Request, payload: dict = Body(default={}),
                         _admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     """Перевод учебного периода вручную.
 

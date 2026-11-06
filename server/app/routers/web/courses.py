@@ -97,7 +97,7 @@ def _require_edit(db: Session, user: User, c: Course) -> None:
     raise HTTPException(status_code=403, detail="Править курс может только его автор или админ")
 
 
-def _material_out(m: CourseMaterial, files: dict = None) -> dict:
+def _material_out(m: CourseMaterial, files: dict | None = None) -> dict:
     out = {"id": m.id, "section_id": m.section_id or 0, "kind": m.kind or "link",
            "title": m.title or "", "url": m.url or "", "position": m.position or 0}
     if (m.kind or "") == "file":
@@ -200,8 +200,8 @@ def course_detail(course_id: int, user: User = Depends(get_current_user),
     att_ids = [m.file_path for m in mats if (m.kind or "") == "file" and m.file_path]
     files = ({a.id: a for a in db.query(Attachment).filter(Attachment.id.in_(att_ids)).all()}
              if att_ids else {})
-    by_section = {}
-    orphan = []
+    by_section: dict[int, list] = {}
+    orphan: list = []
     for m in sorted(mats, key=lambda x: (x.position or 0, x.id)):
         (by_section.setdefault(m.section_id, []) if m.section_id else orphan).append(
             _material_out(m, files))

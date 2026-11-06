@@ -81,7 +81,7 @@ def main() -> int:
     if os.path.abspath(args.new) != os.path.abspath(full_path):
         shutil.copy2(args.new, full_path)
 
-    manifest = {
+    manifest: dict = {
         "version": version,
         "full": {"file": full_name, "sha256": DU.sha256_file(full_path),
                  "size": os.path.getsize(full_path)},

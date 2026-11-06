@@ -182,7 +182,7 @@ def _can_manage(db: Session, part: ConversationParticipant, st) -> bool:
     return bool(st is not None and st.open_edit)
 
 
-def _members(db: Session, conv_id: str, aliases: dict = None) -> list:
+def _members(db: Session, conv_id: str, aliases: dict | None = None) -> list:
     """Участники беседы — те, кого можно назначить. Подпись — той же дверью, что у
     сообщений (`moderator_display_name`): модератор виден номером и здесь.
 
@@ -220,7 +220,7 @@ def _members(db: Session, conv_id: str, aliases: dict = None) -> list:
 
 
 def _task_out(t: TrackerTask, key: str, assignees: list, comments: int,
-              aliases: dict = None) -> dict:
+              aliases: dict | None = None) -> dict:
     aliases = aliases or {}
     return {
         "id": t.id, "project_id": t.project_id, "column_id": t.column_id,
@@ -270,7 +270,7 @@ def _state(db: Session, conv: Conversation, part: ConversationParticipant, user:
                .order_by(TrackerColumn.position).all())
     tasks = (db.query(TrackerTask).filter(TrackerTask.conversation_id == cid)
              .order_by(TrackerTask.position, TrackerTask.created_at).all())
-    by_task = {}
+    by_task: dict[str, list] = {}
     for a in db.query(TrackerAssignee).filter(TrackerAssignee.conversation_id == cid).all():
         #Вышедший из беседы исполнителем не показывается: назначить на него нельзя, а
         #строка в списке вела бы на человека, которого здесь уже нет.
@@ -279,7 +279,7 @@ def _state(db: Session, conv: Conversation, part: ConversationParticipant, user:
     counts = dict(db.query(TrackerComment.task_id, func.count(TrackerComment.id))
                   .filter(TrackerComment.conversation_id == cid)
                   .group_by(TrackerComment.task_id).all())
-    cols_by_project = {}
+    cols_by_project: dict[str, list] = {}
     for c in columns:
         cols_by_project.setdefault(c.project_id, []).append(
             {"id": c.id, "title": c.title or "", "kind": c.kind or "todo",
@@ -894,7 +894,7 @@ def _op_task_update(b: _Batch, op: dict):
     kind = str(op.get("kind") or "") if "kind" in op else None
     if kind is not None and kind not in _TASK_KINDS:
         raise _Skip("неизвестный тип задачи")
-    new = {}
+    new: dict = {}
     if title is not None:
         new["title"] = title
     if priority is not None:
@@ -992,8 +992,9 @@ def _op_comment_add(b: _Batch, op: dict):
 def _op_comment_delete(b: _Batch, op: dict):
     #Номер комментария — целое из базы. «Бесконечность» и число шире 64 бит — не номер:
     #первое роняло `int()`, второе — драйвер SQLite, оба отказом сервера на всю пачку.
+    #`or 0`: пустой номер даёт тот же 0, что и отказ int() ниже.
     try:
-        cid = int(op.get("id"))
+        cid = int(op.get("id") or 0)
     except (TypeError, ValueError, OverflowError):
         cid = 0
     c = b.db.get(TrackerComment, cid) if 0 < cid < 2 ** 63 else None

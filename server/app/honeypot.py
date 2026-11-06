@@ -30,6 +30,7 @@ import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 log = logging.getLogger("gradebook.honeypot")
 
@@ -136,7 +137,8 @@ def classify(ua: str, headers: dict | None = None) -> dict:
     `Sec-Fetch-*`, а сканер, подделавший строку Chrome, обычно забывает про них."""
     headers = headers or {}
     low = (ua or "").strip().lower()
-    out = {"tool": "", "tool_kind": "", "browser": "", "os_name": "", "automated": []}
+    out: dict[str, Any] = {"tool": "", "tool_kind": "", "browser": "", "os_name": "",
+                           "automated": []}
     if not low:
         out.update(tool="без User-Agent", tool_kind="empty")
         out["automated"].append("нет User-Agent")
@@ -392,7 +394,11 @@ def summary(db, *, days: int = 30, tz_minutes: int = 480) -> dict:
     now = int(time.time())
     since = now - days * 86400
     rows = _hits_since(db, since)
-    countries, tools, paths, providers, per_day = {}, {}, {}, {}, {}
+    countries: dict[str, int] = {}
+    tools: dict[tuple, int] = {}
+    paths: dict[str, int] = {}
+    providers: dict[tuple, int] = {}
+    per_day: dict[str, int] = {}
     for h in rows:
         if h.country:
             countries[h.country] = countries.get(h.country, 0) + 1

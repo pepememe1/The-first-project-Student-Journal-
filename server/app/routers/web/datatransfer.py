@@ -31,7 +31,7 @@ def admin_data_datasets(_admin: User = Depends(require_admin), db: Session = Dep
 
 
 @router.get("/admin/data/export")
-def admin_data_export(sets: str = "", request: Request = None,
+def admin_data_export(request: Request, sets: str = "",
                       _admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     """ZIP со всеми (или отмеченными) наборами данных — он же резервная копия.
 
@@ -72,8 +72,7 @@ async def admin_data_inspect(file: UploadFile = File(...),
 
 
 @router.post("/admin/data/import")
-async def admin_data_import(file: UploadFile = File(...), sets: str = Form(""),
-                            request: Request = None,
+async def admin_data_import(request: Request, file: UploadFile = File(...), sets: str = Form(""),
                             _admin: User = Depends(require_admin),
                             db: Session = Depends(get_db)):
     """Влить ОТМЕЧЕННЫЕ наборы из архива (слияние по id, без очистки существующего).
@@ -136,7 +135,7 @@ def admin_get_ai_config(_admin: User = Depends(require_admin), db: Session = Dep
 
 
 @router.post("/admin/ai-config")
-def admin_set_ai_config(payload: dict = Body(...), request: Request = None,
+def admin_set_ai_config(request: Request, payload: dict = Body(...),
                         _admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     """Сохранить настройки ИИ. Мержим В строку config (не затирая методику оценок и пр.),
     ставим серверную метку времени → синхронизируется на десктоп."""

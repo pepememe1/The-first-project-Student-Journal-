@@ -53,7 +53,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -293,6 +292,7 @@ def build(include_web: bool = True) -> str:
 
     entries = gather(include_web)
     files = {arc: _sha256(src) for src, arc in entries}
+    root_modules = needed_root_modules()
 
     manifest = {
         "product": "GradeBookAI",
@@ -301,7 +301,7 @@ def build(include_web: bool = True) -> str:
         # ⚠️ Грязное дерево помечаем ЧЕСТНО. Такой артефакт нельзя связать с
         # коммитом, а значит нельзя и воспроизвести — на бой ему нельзя.
         "dirty_worktree": dirty,
-        "root_modules": needed_root_modules(),
+        "root_modules": root_modules,
         "includes_web": include_web,
         "file_count": len(files),
         "files": files,
@@ -315,7 +315,7 @@ def build(include_web: bool = True) -> str:
 
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w") as tar:
-        def _add(arcname: str, data: bytes | None = None, src: str | None = None):
+        def _add(arcname: str, data: bytes | None = None, src: str = ""):
             info = tarfile.TarInfo(arcname)
             info.mtime = FIXED_MTIME
             info.uid = info.gid = 0
@@ -341,12 +341,12 @@ def build(include_web: bool = True) -> str:
             gz.write(raw.getvalue())
 
     digest = _sha256(out_path)
-    with io.open(out_path + ".sha256", "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(f"{digest}  {name}\n")
+    with io.open(out_path + ".sha256", "w", encoding="utf-8", newline="\n") as note:
+        note.write(f"{digest}  {name}\n")
 
     print(f"версия:          {version}")
     print(f"коммит:          {short}{'  ⚠️ ГРЯЗНОЕ ДЕРЕВО' if dirty else ''}")
-    print(f"корневые модули: {', '.join(manifest['root_modules'])}")
+    print(f"корневые модули: {', '.join(root_modules)}")
     print(f"файлов:          {len(files)}")
     print(f"архив:           {out_path}")
     print(f"размер:          {os.path.getsize(out_path):,} байт")
@@ -387,4 +387,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

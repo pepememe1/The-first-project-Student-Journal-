@@ -30,10 +30,19 @@ test_process_local_state.py — ЧТО ЖИВЁТ В ПАМЯТИ ПРОЦЕСС
 старое — краснеет тоже: список без мёртвых записей, иначе он через полгода станет
 художественным произведением.
 
-⚠️ ЧЕСТНАЯ ГРАНИЦА. Сторож видит только присваивания уровня модуля. Состояние ВНУТРИ
-объекта (реестр сокетов живёт полем `_WSManager._by_user`) и состояние в базе он не
-находит — для сокетов заведена отдельная проверка ниже, а «ход активностей» из CLAUDE.md
-лежит в БД и переносу не подлежит. Делать вид, что список исчерпывающий, нельзя.
+Состоянием считается: изменяемый контейнер уровня модуля; имя в верхнем регистре — только
+если его меняет функция в любом модуле `server/app` (сам модуль или соседний через
+`модуль.ИМЯ` и импорт); имя, которое функция переприсваивает через `global`.
+
+С 06.11.2026 (аудит 06.11.2026). До этого верхний регистр пропускался как константа целиком,
+и мимо реестра шли ход идущих активностей `activity_state._STATES` (а здесь было написано,
+что он «лежит в БД»), счётчик живой консоли `events._seq` и ещё 32 места, а первые два —
+и мимо ворот `shared_state.PENDING_MIGRATION`.
+
+⚠️ ЧЕСТНАЯ ГРАНИЦА. Состояние ВНУТРИ объекта (реестр сокетов живёт полем
+`_WSManager._by_user`) сторож не находит — для сокетов заведена отдельная проверка ниже.
+Не видит он и присваивания `модуль.ИМЯ = …` из чужого модуля: без разбора импортов его не
+отличить от `self.имя = …`. Делать вид, что список исчерпывающий, нельзя.
 """
 import ast
 import os
@@ -47,9 +56,28 @@ APP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 _MUTABLE_CALLS = {"dict", "set", "list", "defaultdict", "deque", "OrderedDict",
                   "Counter", "WeakSet", "WeakValueDictionary"}
 
+#Методы, меняющие контейнер на месте.
+_MUTATORS = {"append", "extend", "insert", "pop", "popitem", "remove", "clear", "update",
+             "setdefault", "add", "discard", "appendleft", "popleft", "extendleft",
+             "move_to_end", "sort", "reverse", "difference_update", "intersection_update",
+             "symmetric_difference_update"}
+
 #Вердикты. «перенести» — при N воркерах ЛОМАЕТСЯ смысл, а не скорость; «кэш» — каждый
-#воркер просто наполнит свой, это трата, а не дефект; «не состояние» — разбор ошибся.
-_VERDICTS = {"перенести", "кэш", "не состояние"}
+#воркер просто наполнит свой (память, лишний вызов, лишняя строка лога), это трата, а не
+#дефект; «своё у процесса» — общим это быть не может и не должно (движок базы, подключение,
+#слушатель, уборка своей памяти); «не состояние» — разбор ошибся.
+_VERDICTS = {"перенести", "кэш", "своё у процесса", "не состояние"}
+
+#Пять имён db.py переприсваивает одна функция `rebind`, причина у них общая.
+_DB_REBIND = ("своё у процесса",
+              "движок базы и его настройки; `rebind` зовёт только локальный сервер программы, "
+              "на бою база задаётся окружением, одинаково для всех процессов")
+_HOST = ("кэш", "описание железа машины: у всех процессов оно одно, каждый спросит систему сам")
+_ONCE = ("кэш", "разовое предупреждение в лог: при N процессах строк будет до N — шум, а не "
+                "потеря, сам отказ виден в каждом")
+_FROM_DESKTOP = ("своё у процесса",
+                 "подключается только локальным сервером программы при старте (обратный вызов "
+                 "к бою или дисковый кэш), на бою не задаётся вовсе")
 
 #━━ РЕЕСТР ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #Ключ — (файл относительно server/app, имя). Значение — (вердикт, что сломается).
@@ -118,6 +146,80 @@ STATE = {
     ("routers/messenger/_common.py", "__all__"): (
         "не состояние",
         "список имён пакета, а не состояние: разбор видит список и потому его называет"),
+    #С 06.11.2026 разбор видит имена в верхнем регистре, которые меняют функции, и имена,
+    #переприсваиваемые через `global` (аудит 06.11.2026). Ниже — всё, что он тогда нашёл.
+    ("activity_state.py", "_STATES"): (
+        "перенести",
+        "ход идущих активностей (опрос, викторина, соревнование): ответ участника, попавший "
+        "в другой процесс, не найдёт активность — у части группы она «не идёт»"),
+    ("events.py", "_seq"): (
+        "перенести",
+        "номер события живой консоли: у каждого процесса свой счёт, и консоль, опрашивающая "
+        "«новее N», пропустит события процесса, отставшего по номеру"),
+    ("audit.py", "_audit_write_failed"): _ONCE,
+    ("db.py", "DATABASE_URL"): _DB_REBIND,
+    ("db.py", "DB_KEY"): _DB_REBIND,
+    ("db.py", "_IS_SQLITE"): _DB_REBIND,
+    ("db.py", "_connect_args"): _DB_REBIND,
+    ("db.py", "engine"): _DB_REBIND,
+    ("gif_service.py", "_CATEGORIES_CACHE"): (
+        "кэш", "категории GIF Klipy со сроком 6 ч: каждый процесс сходит за ними сам"),
+    ("hostcaps.py", "_cpu_cache"): _HOST,
+    ("hostcaps.py", "_gpu_cache"): _HOST,
+    ("hostcaps.py", "_tier_cache"): _HOST,
+    ("msg_limit.py", "_since_gc"): (
+        "своё у процесса",
+        "счётчик до уборки словарей ограничителя в памяти процесса: уедут словари в общее "
+        "хранилище — уедет и он"),
+    ("throttle.py", "_since_gc"): (
+        "своё у процесса",
+        "свой у процесса счёт обращений до уборки протухших записей; уборка повторяема, "
+        "лишний проход ничего не ломает"),
+    ("retention.py", "_last_run"): (
+        "кэш",
+        "метка последней уборки по срокам хранения: каждый процесс уберёт сам, N проходов в "
+        "сутки вместо одного — уборка повторяема, это лишняя работа, а не потеря"),
+    ("routers/messenger/_common.py", "_SUMMARY_CACHE"): (
+        "кэш",
+        "сводки бесед от модели: процесс без своей копии попросит модель заново — лишний "
+        "вызов, а не ошибка"),
+    ("routers/web/vector.py", "_remote_server_state"): _FROM_DESKTOP,
+    ("vector_llm.py", "_remote"): _FROM_DESKTOP,
+    ("schedule_web.py", "_disk"): _FROM_DESKTOP,
+    ("routers/web/write.py", "_ESSTU_PLAN_YEARS_CACHE"): (
+        "кэш", "годы учебных планов с сайта колледжа со сроком: каждый процесс сходит сам"),
+    ("routers/web/write.py", "_ESSTU_SPECIALTIES_CACHE"): (
+        "кэш", "специальности с сайта колледжа со сроком 3 ч: каждый процесс сходит сам"),
+    ("security.py", "_gost_name_cache"): (
+        "кэш", "имя алгоритма Стрибога в сборке OpenSSL — свойство машины, каждый определит сам"),
+    ("shared_state.py", "_backend"): (
+        "своё у процесса",
+        "подключение процесса к общему хранилищу: соединение принадлежит процессу"),
+    ("shared_state.py", "_degraded"): (
+        "своё у процесса",
+        "признак отказа общего хранилища: отказывает подключение конкретного процесса, и "
+        "каждый поднимает свой признак"),
+    ("shared_state.py", "_warned"): _ONCE,
+    ("stt_service.py", "_dll_added"): (
+        "своё у процесса", "пути к библиотекам CUDA добавляются в процесс, у каждого свои"),
+    ("stt_service.py", "_model"): (
+        "кэш",
+        "загруженная модель Whisper: каждый процесс загрузит свою — память ×N, на машине "
+        "с несколькими воркерами это гигабайты"),
+    ("stt_service.py", "_model_key"): (
+        "кэш", "какая модель Whisper загружена; ходит в паре с `_model`"),
+    ("sync_notify.py", "_installed"): (
+        "своё у процесса",
+        "слушатель SQLAlchemy ставится в каждый процесс: без него процесс не разбудит своих "
+        "ждущих `/sync/head`, соседние и так перечитывают счётчик раз в 2 с"),
+    ("translate_service.py", "_CACHE"): (
+        "кэш", "переводы реплик: процесс без своей копии переведёт заново — лишний вызов"),
+    ("translate_service.py", "_ENGINES"): (
+        "кэш", "загруженные переводчики Argos: каждый процесс загрузит свои — память ×N"),
+    ("tts_service.py", "_model"): (
+        "кэш", "загруженная модель Silero: каждый процесс загрузит свою — память ×N"),
+    ("webdata.py", "_future_term_warned"): _ONCE,
+    ("webdata.py", "_stale_term_warned"): _ONCE,
 }
 
 
@@ -131,9 +233,43 @@ def _mutable(node) -> bool:
     return False
 
 
+def _name_of(node):
+    """`X` и `модуль.X` — одно имя X: кэш `_common` меняют из `messages.py`."""
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return None
+
+
+def _changed_in_functions(tree) -> tuple:
+    """Что меняют функции модуля: (имена изменённых контейнеров, имена под `global`).
+
+    Только внутри функций: правка на уровне модуля — сборка таблицы при импорте
+    (`events._LINE_BREAKERS`), а не состояние."""
+    changed, rebound = set(), set()
+    for fn in ast.walk(tree):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for n in ast.walk(fn):
+            targets = []
+            if isinstance(n, ast.Global):
+                rebound.update(n.names)
+            elif isinstance(n, (ast.Assign, ast.Delete)):
+                targets = [t.value for t in n.targets if isinstance(t, ast.Subscript)]
+            elif isinstance(n, ast.AugAssign):
+                t = n.target
+                targets = [t.value if isinstance(t, ast.Subscript) else t]
+            elif (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                  and n.func.attr in _MUTATORS):
+                targets = [n.func.value]
+            changed.update(name for name in map(_name_of, targets) if name)
+    return changed, rebound
+
+
 def _scan(root: str) -> set:
-    """Собрать изменяемое состояние уровня модуля во всём дереве."""
-    found = set()
+    """Собрать состояние уровня модуля во всём дереве."""
+    modules = {}
     for base, _dirs, files in os.walk(root):
         if "__pycache__" in base or (os.sep + "tests") in base:
             continue
@@ -141,25 +277,30 @@ def _scan(root: str) -> set:
             if not fn.endswith(".py"):
                 continue
             path = os.path.join(base, fn)
-            rel = os.path.relpath(path, root).replace("\\", "/")
             with open(path, encoding="utf-8") as f:
-                tree = ast.parse(f.read())
-            for node in tree.body:
-                if isinstance(node, ast.Assign):
-                    names = [t.id for t in node.targets if isinstance(t, ast.Name)]
-                    value = node.value
-                elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-                    names, value = [node.target.id], node.value
-                else:
+                modules[os.path.relpath(path, root).replace("\\", "/")] = ast.parse(f.read())
+    changes = {rel: _changed_in_functions(tree) for rel, tree in modules.items()}
+    changed_anywhere = set().union(*(c for c, _r in changes.values()))
+    found = set()
+    for rel, tree in modules.items():
+        found.update((rel, name) for name in changes[rel][1])
+        for node in tree.body:
+            if isinstance(node, ast.Assign):
+                names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+                value = node.value
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                names, value = [node.target.id], node.value
+            else:
+                continue
+            if value is None or not _mutable(value):
+                continue
+            for name in names:
+                #Верхний регистр — договорённость о константе, но договорённость, а не
+                #факт: так назван и ход активностей `_STATES`. Константа — пока её не
+                #меняет ни одна функция.
+                if name.isupper() and name not in changed_anywhere:
                     continue
-                if value is None or not _mutable(value):
-                    continue
-                for name in names:
-                    #ВЕРХНИЙ РЕГИСТР — договорённость проекта о константе. Такие значения
-                    #читаются, но не меняются, переносить их некуда.
-                    if name.isupper():
-                        continue
-                    found.add((rel, name))
+                found.add((rel, name))
     return found
 
 
@@ -233,14 +374,29 @@ def test_the_scanner_actually_notices_new_state(tmp_path):
     (pkg / "fresh.py").write_text(
         "import collections\n"
         "LIMIT = 5\n"                     # константа — не состояние
+        "_TABLE = {'a': 1}\n"             # таблица: верхний регистр, никто не меняет
+        "_BUILT = {}\n"
+        "_BUILT.update({'b': 2})\n"       # собрана при импорте — тоже таблица
+        "_LIVE = {}\n"                    # верхний регистр, но меняется в функции
+        "_SHARED = []\n"                  # меняет соседний модуль
         "_sessions = {}\n"                # словарь литералом
         "_queue = collections.deque()\n"  # контейнер вызовом
-        "def f():\n"
+        "_engine = None\n"                # одиночка: переприсваивается через global
+        "def f(k):\n"
+        "    global _engine\n"
+        "    _engine = object()\n"
+        "    _LIVE[k] = 1\n"
         "    local = {}\n"                # локальная переменная — не уровень модуля
         "    return local\n",
         encoding="utf-8")
+    (pkg / "other.py").write_text(
+        "import fresh\n"
+        "def g():\n"
+        "    fresh._SHARED.append(1)\n",
+        encoding="utf-8")
     found = _scan(str(pkg))
-    assert ("fresh.py", "_sessions") in found
-    assert ("fresh.py", "_queue") in found
-    assert ("fresh.py", "LIMIT") not in found, "константа не должна попадать в реестр"
+    for name in ("_sessions", "_queue", "_LIVE", "_SHARED", "_engine"):
+        assert ("fresh.py", name) in found, "сторож не увидел состояние %s" % name
+    for name in ("LIMIT", "_TABLE", "_BUILT"):
+        assert ("fresh.py", name) not in found, "константа %s не должна попадать в реестр" % name
     assert ("fresh.py", "local") not in found, "локальная переменная — не состояние модуля"

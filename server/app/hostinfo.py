@@ -103,8 +103,9 @@ def uptime_seconds() -> float:
 
 def load_average() -> list:
     """Средняя загрузка за 1/5/15 минут. На Windows такого понятия нет — пусто."""
+    #Проверка типов идёт под win32, где у os этой функции нет вовсе.
     try:
-        return [round(x, 2) for x in os.getloadavg()]
+        return [round(x, 2) for x in os.getloadavg()]  # type: ignore[attr-defined]
     except (OSError, AttributeError):
         return []
 

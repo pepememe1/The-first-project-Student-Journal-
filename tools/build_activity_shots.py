@@ -66,10 +66,10 @@ def main() -> int:
             missing.append(kind)
             continue
 
-        im = Image.open(src)
+        im: Image.Image = Image.open(src)
         if im.width > MAX_WIDTH:
             h = round(im.height * MAX_WIDTH / im.width)
-            im = im.resize((MAX_WIDTH, h), Image.LANCZOS)
+            im = im.resize((MAX_WIDTH, h), Image.Resampling.LANCZOS)
         #Прозрачность есть — оставляем RGBA; нет — RGB, иначе к каждому снимку без
         #прозрачности молча приписывался бы лишний канал.
         im = im.convert("RGBA" if im.mode in ("RGBA", "LA", "P") else "RGB")

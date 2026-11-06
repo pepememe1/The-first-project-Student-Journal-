@@ -225,7 +225,7 @@ def admin_set_zet_threshold(payload: dict = Body(...),
 
 
 @router.post("/admin/groups/promote")
-def admin_promote_group(payload: dict = Body(...), request: Request = None,
+def admin_promote_group(request: Request, payload: dict = Body(...),
                         user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Перевод на следующий курс (docs/done/PLAN-ZET.md §7.4) — только явной кнопкой, только
     студентов с eligible=true (сервер САМ перепроверяет, клиентскому флагу не доверяет).

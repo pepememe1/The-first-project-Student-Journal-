@@ -322,7 +322,8 @@ def main() -> int:
             print("  Ctrl+C — остановить.")
             stand.owns_dir = False
             try:
-                stand.proc.wait()
+                if stand.proc is not None:      #после start() процесс есть всегда
+                    stand.proc.wait()
             except KeyboardInterrupt:
                 print("\nостановлено")
     finally:

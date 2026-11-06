@@ -111,9 +111,12 @@ def student_records(db, surname: str, name: str, group: str | None = None,
     rows = [(lid, g, row_student_id(sid, key)) for lid, g, sid, key in rows]
     if student_id:
         rows = [r for r in rows if not r[2] or r[2] == student_id]
-    if group is None and allowed_lesson_ids is None:
+    if allowed_lesson_ids is not None:
+        allowed = allowed_lesson_ids
+    elif group is not None:
+        allowed = group_lesson_ids(db, group)
+    else:
         return {lid: g for lid, g, _sid in rows}
-    allowed = allowed_lesson_ids if allowed_lesson_ids is not None else group_lesson_ids(db, group)
     return {lid: g for lid, g, _sid in rows if base_lesson_id(lid) in allowed}
 
 
@@ -299,7 +302,7 @@ def per_subject_with_plan(db, group: str, lessons, records, cfg, scale=None,
     return rows
 
 
-def portal_course(row) -> int:
+def portal_course(row) -> int | None:
     """Курс группы ПО ПОРТАЛУ ВСГУТУ (столбец индекса расписания) или None.
 
     Читает тот же TTL-кэш индекса, что и вкладка «Расписание» с её кнопками курса —
@@ -809,7 +812,7 @@ def silent_subjects(lessons, records) -> list:
     лекций отметок не предполагает вовсе, и записывать его в «студент пропал» — ложное
     срабатывание."""
     from collections import OrderedDict
-    buckets = OrderedDict()
+    buckets: OrderedDict[str, list] = OrderedDict()
     for l in lessons:
         if grading.is_practice(l.type) or l.type == "Экзамен":
             buckets.setdefault(l.subject, []).append(l)
@@ -995,7 +998,8 @@ def group_risk_report(db, group: str, cfg=None, subjects=None) -> list:
     #занятий группы для отсева оценок тёзок и назначения семестра для шкал. `student_id`
     #отдаём готовым — иначе расчёт риска искал бы студента по ФИО отдельным запросом (и
     #у полных тёзок в одной группе находил бы первого).
-    allowed, scale_cache = group_lesson_ids(db, group), {}
+    allowed = group_lesson_ids(db, group)
+    scale_cache: dict = {}
     for s in students_in_group(db, group):
         recs = student_records(db, s.surname, s.name, group, allowed_lesson_ids=allowed,
                                student_id=s.id)
@@ -1023,7 +1027,7 @@ def zet_summary_for_student(db, surname: str, name: str, group: str, year: str, 
     #когда пройдены его плановые часы (см. term_over на предмет ниже). Без этого предмет без
     #экзамена засчитывал бы все ЗЕТ по первой же положительной оценке (баг Влада).
     term_is_current = ((year or ""), int(semester or 0)) == current_term(load_config(db))
-    by_subject = {}
+    by_subject: dict[str, list] = {}
     for l in lessons:
         by_subject.setdefault(l.subject, []).append(l)
     #⚠️ §3.5.5: перечислять ОБЯЗАНЫ hrows (реальный учебный план — SubjectHours с заданным
@@ -1407,7 +1411,7 @@ def journal_subjects(db, lessons, records, cfg, group: str, year, semester,
     """
     from collections import OrderedDict
     scale_map = lesson_scale_map(db, lessons)
-    buckets = OrderedDict()
+    buckets: OrderedDict[str, list] = OrderedDict()
     for lesson in lessons:
         buckets.setdefault(lesson.subject, []).append(lesson)
     if not is_archive:

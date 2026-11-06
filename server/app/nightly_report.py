@@ -32,6 +32,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timezone
+from typing import Any
 
 #Пояс колледжа — одна дверь `college_clock` (там же, почему смещение фиксированное).
 import college_clock  # noqa: E402
@@ -95,7 +96,7 @@ def _activity(db, since: float, now: float) -> dict:
         h = datetime.fromtimestamp(ts, _TZ).hour
         hours[h] = hours.get(h, 0) + 1
     out["roles"] = roles
-    out["peak_hour"] = max(hours, key=hours.get) if hours else None
+    out["peak_hour"] = max(hours, key=lambda h: hours[h]) if hours else None
     out["logins_fail"] = _count_action(db, "login.fail", since, now + 1)
     out["mfa_failed"] = _count_action(db, "mfa.failed", since, now + 1)
     iso, prev_iso = _iso(since), _iso(since - 86400)
@@ -152,15 +153,15 @@ def _honeypot(db, since: float, now: float) -> dict:
     count = lambda key, n=6: honeypot._top(_counter(rows, key), n)      # noqa: E731
     all_sources = honeypot.sources_of(rows, limit=1000)
     audit_q = db.query(AuditEvent).filter(AuditEvent.action.in_(_CANARY_ACTIONS))
-    tools = {}
+    tools: dict[tuple, int] = {}
     for h in rows:
         key = (h.tool or "?", h.tool_kind or "")
         tools[key] = tools.get(key, 0) + 1
-    providers = {}
+    providers: dict[tuple, int] = {}
     for h in rows:
         if h.asn:
-            key = (h.as_name or "AS%d" % h.asn, h.asn, h.country or "")
-            providers[key] = providers.get(key, 0) + 1
+            pkey = (h.as_name or "AS%d" % h.asn, h.asn, h.country or "")
+            providers[pkey] = providers.get(pkey, 0) + 1
     return {
         "hits": len(rows),
         "audit_hits": audit_q.filter(AuditEvent.created_ts >= since).count(),
@@ -209,7 +210,7 @@ def _backup_state() -> dict:
     if not files:
         return {"known": True, "count": 0}
     latest = max(files, key=os.path.getmtime)
-    st = {"known": True, "count": len(files),
+    st: dict[str, Any] = {"known": True, "count": len(files),
           "age_h": round((time.time() - os.path.getmtime(latest)) / 3600, 1),
           "size_mb": round(os.path.getsize(latest) / 2 ** 20, 1)}
     #Последняя строка журнала копий: скрипт ПРОПУСКАЕТ снимок при нехватке места и пишет
@@ -230,7 +231,8 @@ def _cert_days(host: str) -> int | None:
         ctx = ssl.create_default_context()
         with socket.create_connection((host, 443), timeout=8) as sock:
             with ctx.wrap_socket(sock, server_hostname=host) as tls:
-                not_after = tls.getpeercert()["notAfter"]
+                #Без сертификата — KeyError, и его ловит общий except ниже, как и прежде.
+                not_after = str((tls.getpeercert() or {})["notAfter"])
         exp = datetime.strptime(not_after, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
         return (exp - datetime.now(timezone.utc)).days
     except Exception:      # noqa: BLE001

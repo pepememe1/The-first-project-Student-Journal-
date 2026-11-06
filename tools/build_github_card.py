@@ -84,7 +84,7 @@ def draw_background(img: Image.Image) -> None:
     step_x = r * math.sqrt(3)
     step_y = r * 1.5
     row = 0
-    y = -r
+    y: float = -r
     while y < H + r:
         x = -step_x if row % 2 == 0 else -step_x / 2
         while x < W + step_x:
@@ -143,7 +143,7 @@ def draw_mark(img: Image.Image, cx: int, cy: int, r: int) -> None:
     ImageDraw.Draw(tile).text((c, c + r * scale * 0.06), "GB", font=f,
                               fill=(255, 255, 255), anchor="mm")
 
-    tile = tile.resize((r * 2 + 2, r * 2 + 2), Image.LANCZOS)
+    tile = tile.resize((r * 2 + 2, r * 2 + 2), Image.Resampling.LANCZOS)
     img.alpha_composite(tile, (cx - r, cy - r))
 
 
@@ -177,7 +177,7 @@ def build(head_path: Path) -> Image.Image:
     head = Image.open(head_path).convert("RGBA")
     head = head.crop(head.getchannel("A").getbbox())      # убираем прозрачные поля
     target_w = 430
-    head = head.resize((target_w, round(target_w * head.height / head.width)), Image.LANCZOS)
+    head = head.resize((target_w, round(target_w * head.height / head.width)), Image.Resampling.LANCZOS)
     #⚠️ Ровно по границе поля, без «плюс десять на глаз»: кончики ушей — самая
     #выступающая часть рисунка, и при обрезке предпросмотра срезает именно их.
     hx = W - SAFE - target_w

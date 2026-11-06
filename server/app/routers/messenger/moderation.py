@@ -375,7 +375,7 @@ def mod_support_queue(status: str = Query("open"), admin: User = Depends(require
 
 
 @mod_router.post("/support/{tid}/claim")
-def mod_support_claim(tid: int, request: Request = None,
+def mod_support_claim(request: Request, tid: int,
                       admin: User = Depends(require_moderation), db: Session = Depends(get_db)):
     """Модератор берёт обращение и ПРЕДСТАВЛЯЕТСЯ в чате своим номером.
 
@@ -414,7 +414,7 @@ def mod_support_claim(tid: int, request: Request = None,
 
 
 @mod_router.post("/support/{tid}/resolve")
-def mod_support_resolve(tid: int, payload: dict = Body(default={}), request: Request = None,
+def mod_support_resolve(request: Request, tid: int, payload: dict = Body(default={}),
                         admin: User = Depends(require_moderation), db: Session = Depends(get_db)):
     """Закрыть обращение. Человеку в чат уходит понятная строка о том, что тикет закрыт.
 
@@ -459,7 +459,7 @@ def mod_reports(status: str = Query("open"), admin: User = Depends(require_moder
 
 
 @mod_router.post("/reports/{rid}/resolve")
-def mod_resolve(rid: int, payload: dict = Body(...), request: Request = None,
+def mod_resolve(request: Request, rid: int, payload: dict = Body(...),
                 admin: User = Depends(require_moderation), db: Session = Depends(get_db)):
     """Обработать тикет: сменить статус + заметка. Пишется в аудит."""
     r = db.query(MessageReport).filter(MessageReport.id == rid).first()
@@ -539,9 +539,9 @@ def mod_conversations(q: str = Query(""), kind: str = Query(""),
                 people.append(_safe_user(u, onl, u.id in mset, viewer=_STAFF_VIEWER))
         if ql and not any(ql in n.lower() for n in names):
             continue
-        item = {"conversation_id": c.id, "kind": c.kind,
-                "title": c.title or " · ".join(names), "participants": names,
-                "people": people}
+        item: dict = {"conversation_id": c.id, "kind": c.kind,
+                      "title": c.title or " · ".join(names), "participants": names,
+                      "people": people}
         item.update(_inbox_state(db, c))
         out.append(item)
     #Свежие сверху: у очереди обращений порядок «кто последним написал» — единственный
@@ -589,9 +589,8 @@ def _inbox_state(db: Session, conv) -> dict:
 
 
 @mod_router.get("/conversations/{conv_id}/messages")
-def mod_conversation_messages(conv_id: str, report_id: int = Query(0),
+def mod_conversation_messages(request: Request, conv_id: str, report_id: int = Query(0),
                               before: int = Query(0), limit: int = Query(_HISTORY_DEFAULT),
-                              request: Request = None,
                               admin: User = Depends(require_moderation), db: Session = Depends(get_db)):
     """Прочитать ЛЮБУЮ беседу (модерация). Каждый вызов пишется в аудит (152-ФЗ).
 
@@ -674,7 +673,7 @@ def mod_conversation_messages(conv_id: str, report_id: int = Query(0),
 
 
 @mod_router.post("/conversations/{conv_id}/reply")
-def mod_reply(conv_id: str, payload: dict = Body(...), request: Request = None,
+def mod_reply(request: Request, conv_id: str, payload: dict = Body(...),
               admin: User = Depends(require_moderation), db: Session = Depends(get_db)):
     """Ответ модерации в ЧАТ ОБРАЩЕНИЙ пользователя (kind='moderation'). Отправитель — админ;
     проверка участия НЕ применяется (это и есть право модерации). Пишется в аудит.
@@ -705,7 +704,7 @@ def mod_reply(conv_id: str, payload: dict = Body(...), request: Request = None,
 
 
 @mod_router.delete("/messages/{mid}")
-def mod_delete_message(mid: int, request: Request = None,
+def mod_delete_message(request: Request, mid: int,
                        admin: User = Depends(require_moderation), db: Session = Depends(get_db)):
     """Удалить ЛЮБОЕ сообщение у всех (модерация). Обычный DELETE /messages/{id} требует
     участия в беседе и авторства — админ в чужой переписке не участник, поэтому для
@@ -723,7 +722,7 @@ def mod_delete_message(mid: int, request: Request = None,
 
 
 @mod_router.post("/users/{uid}/mute")
-def mod_mute_user(uid: str, payload: dict = Body(default={}), request: Request = None,
+def mod_mute_user(request: Request, uid: str, payload: dict = Body(default={}),
                   admin: User = Depends(require_moderation), db: Session = Depends(get_db)):
     """Мьют/размьют пользователя модерацией — ТЕПЕРЬ СО СРОКОМ.
 
@@ -905,7 +904,7 @@ def mod_user_reports(status: str = Query("open"),
 
 
 @mod_router.post("/user-reports/{rid}/resolve")
-def mod_resolve_user_report(rid: int, payload: dict = Body(...), request: Request = None,
+def mod_resolve_user_report(request: Request, rid: int, payload: dict = Body(...),
                             admin: User = Depends(require_moderation),
                             db: Session = Depends(get_db)):
     """Обработать жалобу на профиль: статус + заметка. Пишется в аудит."""
@@ -990,7 +989,7 @@ _MOD_EDITABLE_FIELDS = ("bio", "avatar", "profile_banner", "name_effect", "name_
 
 
 @mod_router.post("/users/{uid}/profile")
-def mod_edit_profile(uid: str, payload: dict = Body(...), request: Request = None,
+def mod_edit_profile(request: Request, uid: str, payload: dict = Body(...),
                      admin: User = Depends(require_moderation), db: Session = Depends(get_db)):
     """Почистить публичные поля профиля — ТОЛЬКО при живой жалобе на этого человека.
 

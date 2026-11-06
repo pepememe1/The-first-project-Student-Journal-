@@ -10,6 +10,7 @@ main.py — Точка входа бэкенда GradeBookAI (FastAPI).
 import asyncio
 import os
 from contextlib import asynccontextmanager
+from typing import Any
 
 import logging
 
@@ -124,8 +125,8 @@ async def lifespan(app: FastAPI):
 #Явно вернуть на бою — GRADEBOOK_ENABLE_DOCS=1.
 _PROD = ALLOWED_ORIGINS != ["*"]
 _DOCS_ON = os.environ.get("GRADEBOOK_ENABLE_DOCS", "").strip() == "1"
-_docs_kw = ({} if (_DOCS_ON or not _PROD)
-            else dict(docs_url=None, redoc_url=None, openapi_url=None))
+_docs_kw: dict[str, Any] = ({} if (_DOCS_ON or not _PROD)
+                            else dict(docs_url=None, redoc_url=None, openapi_url=None))
 app = FastAPI(title="GradeBookAI API", version="0.1.0", lifespan=lifespan, **_docs_kw)
 
 #📊 СЧЁТЧИК HTTP-ПУТЕЙ (`app/request_metrics.py`) — подключается ПЕРВЫМ, то есть

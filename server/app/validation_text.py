@@ -72,7 +72,7 @@ _NOT_YOUR_FAULT = ("Страница отправила запрос, котор
                    "Обновите страницу и попробуйте ещё раз.")
 
 
-def _field_name(loc: Iterable[Any]) -> str:
+def _field_name(loc: Iterable[Any] | None) -> str:
     """Имя поля — последний текстовый элемент пути (`('body', 'items', 0, 'name')` → name)."""
     for part in reversed(list(loc or ())):
         if isinstance(part, str) and part not in ("body", "query", "path", "header", "cookie"):
@@ -120,7 +120,7 @@ def _reason(err: dict) -> str:
     return "значение не подходит"
 
 
-def humanize(errors: list[dict]) -> str:
+def humanize(errors: Iterable[dict]) -> str:
     """Одна строка для человека: что не так и что сделать."""
     errors = list(errors or [])
     if not errors:
@@ -139,7 +139,7 @@ def humanize(errors: list[dict]) -> str:
     return text
 
 
-def safe_errors(errors: list[dict]) -> list[dict]:
+def safe_errors(errors: Iterable[dict]) -> list[dict]:
     """Список для программного разбора: где, что за ошибка — без присланных значений."""
     out = []
     for e in errors or []:
@@ -158,5 +158,7 @@ async def _handler(_request: Request, exc: RequestValidationError) -> JSONRespon
 
 
 def install(app: FastAPI) -> None:
-    """Подключает обработчик. Зовёт `main.py`; тест зовёт её же на пустом приложении."""
-    app.add_exception_handler(RequestValidationError, _handler)
+    """Подключает обработчик. Зовёт `main.py`; тест зовёт её же на пустом приложении.
+    Через декоратор, а не add_exception_handler: тот по типам ждёт обработчик любого
+    Exception, а наш принимает только RequestValidationError. Регистрация та же."""
+    app.exception_handler(RequestValidationError)(_handler)

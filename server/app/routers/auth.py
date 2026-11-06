@@ -7,6 +7,7 @@ Offline-first: пользователей заводит админ в деск�
 import logging
 import time
 from datetime import datetime, timezone
+from typing import NoReturn, cast
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -245,7 +246,8 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
         #перебор выдуманных логинов шёл бы даром и на полной скорости.
         time.sleep(throttle.UNKNOWN_LOGIN_DELAY_S)
 
-    if not password_ok:
+    #`u is None` уже входит в `password_ok`; повтор — чтобы проверка типов видела это.
+    if not password_ok or u is None:
         #login_exists различает опечатку живого человека и перебор: счётчик ПО ВСЕМУ
         #адресу двигают только попытки против НЕсуществующих логинов. Иначе группа
         #студентов за одним VPN/NAT запирала бы вход сама себе (см. throttle.IP_MAX_FAILS).
@@ -268,7 +270,8 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
         headers = None
         try:
             from .. import easter_eggs
-            if u is not None and u.role == "student"                     and easter_eggs.farcry_due(login_str, db, u.id):
+            if (u is not None and u.role == "student"
+                    and easter_eggs.farcry_due(login_str, db, u.id)):
                 headers = {"X-Gb-Egg": "farcry_vaas_quote"}
         except Exception:      # noqa: BLE001 — пасхалка не имеет права мешать входу
             headers = None
@@ -565,7 +568,7 @@ from .. import reg_utils, mailer, gost                                # noqa: E4
 
 
 @router.post("/register")
-def register(body: dict = Body(...), request: Request = None, db: Session = Depends(get_db)):
+def register(request: Request, body: dict = Body(...), db: Session = Depends(get_db)):
     """Заявка студента на регистрацию (публичная, без токена). Проверяем ФИО, ГРУППУ
     (с учётом «сдвоенных» — К104/2 → К104/2,105.0), телефон и e-mail (только разрешённые
     домены). Аккаунт НЕ создаётся сразу — заявка ждёт одобрения администратора."""
@@ -626,7 +629,7 @@ def register(body: dict = Body(...), request: Request = None, db: Session = Depe
 # `reg_utils.invite_blocked_reason`.
 
 @router.get("/invite/{token}")
-def invite_info(token: str, request: Request = None, db: Session = Depends(get_db)):
+def invite_info(request: Request, token: str, db: Session = Depends(get_db)):
     """Публично: что за приглашение (для экрана регистрации — «вы вступаете в К-24»).
 
     ⚠️ Под тем же ограничителем попыток, что и регистрация: без него этот адрес — готовый
@@ -640,7 +643,7 @@ def invite_info(token: str, request: Request = None, db: Session = Depends(get_d
                             detail=f"Слишком много попыток. Подождите {left // 60 + 1} мин.")
     inv = db.get(StudentInvite, (token or "").strip())
     reason = reg_utils.invite_blocked_reason(inv, _now())
-    if reason:
+    if reason or inv is None:          #без приглашения причина есть всегда
         throttle.register_reg_failure(ip)
         raise HTTPException(status_code=404, detail=reason)
     return {"ok": True, "group": inv.group_name, "note": inv.note or "",
@@ -648,7 +651,7 @@ def invite_info(token: str, request: Request = None, db: Session = Depends(get_d
 
 
 @router.post("/register-invite")
-def register_by_invite(body: dict = Body(...), request: Request = None,
+def register_by_invite(request: Request, body: dict = Body(...),
                        db: Session = Depends(get_db)):
     """Регистрация студента по ссылке-приглашению: аккаунт создаётся СРАЗУ.
 
@@ -661,13 +664,13 @@ def register_by_invite(body: dict = Body(...), request: Request = None,
         raise HTTPException(status_code=429,
                             detail=f"Слишком много попыток регистрации. Подождите {left // 60 + 1} мин.")
 
-    def _fail(msg: str, code: int = 400):
+    def _fail(msg: str, code: int = 400) -> NoReturn:
         throttle.register_reg_failure(ip)
         raise HTTPException(status_code=code, detail=msg)
 
     inv = db.get(StudentInvite, (body.get("token") or "").strip())
     reason = reg_utils.invite_blocked_reason(inv, _now())
-    if reason:
+    if reason or inv is None:          #без приглашения причина есть всегда
         _fail(reason, 404)
 
     full_name = " ".join((body.get("full_name") or "").split())
@@ -693,13 +696,15 @@ def register_by_invite(body: dict = Body(...), request: Request = None,
     #условный UPDATE считает место под замком писателя: кто не успел — получает тот же
     #отказ, что и при исчерпанной ссылке, а его аккаунт не создаётся (откат).
     from sqlalchemy import update as _update
-    taken = db.execute(
+    from sqlalchemy.engine import CursorResult
+    #UPDATE отдаёт CursorResult; по типам Session.execute обещает общий Result без rowcount.
+    taken = cast(CursorResult, db.execute(
         _update(StudentInvite)
         .where(StudentInvite.id == inv.id,
                (StudentInvite.max_uses == None) | (StudentInvite.max_uses == 0)  # noqa: E711
                | (StudentInvite.uses < StudentInvite.max_uses))
         .values(uses=StudentInvite.uses + 1)
-        .execution_options(synchronize_session=False)).rowcount
+        .execution_options(synchronize_session=False))).rowcount
     if not taken:
         db.rollback()
         _fail("Приглашение уже использовано максимальное число раз", 404)
@@ -726,7 +731,7 @@ def register_by_invite(body: dict = Body(...), request: Request = None,
 
 
 @router.post("/recover")
-def recover(body: dict = Body(...), request: Request = None, db: Session = Depends(get_db)):
+def recover(request: Request, body: dict = Body(...), db: Session = Depends(get_db)):
     """Запрос восстановления пароля студента по e-mail (= логин).
 
     ⚠️ ПАРОЛЬ ЗДЕСЬ НЕ МЕНЯЕТСЯ — только заводится одноразовая ссылка и уходит письмо.
@@ -856,7 +861,7 @@ def _send_reset_link(email: str, token: str) -> bool:
 #та же дверь, что у ссылки из письма. Устройство и причины — `password_recovery.py`.
 
 @router.post("/recover/code/start")
-def recover_code_start(body: dict = Body(...), request: Request = None,
+def recover_code_start(request: Request, body: dict = Body(...),
                        db: Session = Depends(get_db)):
     """Запросить код восстановления. Ответ ВСЕГДА одинаковый — по телу и по времени."""
     started = time.monotonic()
@@ -879,7 +884,7 @@ def recover_code_start(body: dict = Body(...), request: Request = None,
 
 
 @router.post("/recover/code/verify")
-def recover_code_verify(body: dict = Body(...), request: Request = None,
+def recover_code_verify(request: Request, body: dict = Body(...),
                         db: Session = Depends(get_db)):
     """Проверить код. Верный — одноразовый ключ для `/recover/confirm`."""
     from .. import password_recovery
@@ -897,7 +902,7 @@ def recover_code_verify(body: dict = Body(...), request: Request = None,
 
 
 @router.post("/recover/confirm")
-def recover_confirm(body: dict = Body(...), request: Request = None,
+def recover_confirm(request: Request, body: dict = Body(...),
                     db: Session = Depends(get_db)):
     """Завершение восстановления: смена пароля ПО ССЫЛКЕ из письма.
 

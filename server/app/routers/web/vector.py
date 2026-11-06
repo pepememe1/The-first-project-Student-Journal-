@@ -6,6 +6,8 @@ vector.py — «Вектор»: ответы по фактам журнала, �
 одновременной работе). Общий роутер и хелперы — в `_common.py`; порядок
 регистрации маршрутов задаёт `__init__.py`.
 """
+from typing import Any
+
 from ._common import *      # noqa: F401,F403 — общий router, модели, хелперы
 #Расписание группы уже собрано в модуле расписания (мердж портала с правками админа) —
 #Вектор отвечает на «что сегодня» ТЕМИ ЖЕ данными, что показывает страница.
@@ -573,7 +575,7 @@ _SCHEDULE_GROUPS_SHOWN = 4
 # только язык вокруг них. Нет LLM/сбой перевода → тихо остаётся русский текст.
 _STATIC_TEXT_INTENTS = {"hello", "thanks", "help", "about_vsgutu", "about_college", "howto"}
 
-_STATIC_TEXT = {
+_STATIC_TEXT: dict[str, dict[str, Any]] = {
     "en": {
         "about_vsgutu": (
             "ESSTU is the East Siberia State University of Technology and Management in "
@@ -1682,8 +1684,8 @@ def _admin_facts(msg: str, nlu: dict, db: Session, cfg: dict) -> dict:
                             + (", ".join(names) if names else "не закреплены") + ".",
                     "mood": "neutral", "intent": "subjects",
                     "facts": {"count": len(names)}, "no_voice": True}
-        rows = db.query(Subject).filter(Subject.deleted == False).all()  # noqa: E712
-        names = sorted({s.name for s in rows if s.name})
+        catalog = db.query(Subject).filter(Subject.deleted == False).all()  # noqa: E712
+        names = sorted({s.name for s in catalog if s.name})
         return {"text": f"Предметы колледжа ({len(names)}): "
                         + (", ".join(names) if names else "каталог пуст") + ".",
                 "mood": "neutral", "intent": "subjects", "facts": {"count": len(names)},
@@ -1749,7 +1751,8 @@ def _admin_facts(msg: str, nlu: dict, db: Session, cfg: dict) -> dict:
     #«Средний балл по физике» — это вопрос о ПРЕДМЕТЕ: с названным предметом «average»
     #идёт той же веткой, что «оценки по физике», а не общей сводкой (карта, 07.10.2026).
     if intent in ("subject_grades", "average") and subject:
-        vals, cache = [], {}
+        vals: list[tuple] = []
+        cache: dict = {}
         for g in targets:
             gl = [l for l in _plan_lessons(db, cfg, g) if l.subject == subject]
             if gl:
@@ -1850,12 +1853,12 @@ def _teacher_facts(msg: str, nlu: dict, user: User, db: Session, cfg: dict,
         return _teachers_answer(db, group, subject)
     if intent == "groups":
         own = sorted(subjects_by_group)
-        parts = []
+        pieces = []
         if own:
-            parts.append("ведёте: " + ", ".join(own))
+            pieces.append("ведёте: " + ", ".join(own))
         if curated:
-            parts.append("курируете: " + ", ".join(sorted(curated)))
-        return {"text": "Ваши группы — " + "; ".join(parts) + ".", "mood": "neutral",
+            pieces.append("курируете: " + ", ".join(sorted(curated)))
+        return {"text": "Ваши группы — " + "; ".join(pieces) + ".", "mood": "neutral",
                 "intent": "groups", "facts": {"groups": len(groups)}, "no_voice": True}
     if group and group not in groups:
         return {"text": f"Группа {group} — не ваша: вы работаете с {', '.join(groups)}. Её "
@@ -1908,7 +1911,8 @@ def _teacher_facts(msg: str, nlu: dict, user: User, db: Session, cfg: dict,
             return {"text": f"Предмет «{subject}» не в вашей нагрузке — по чужим "
                             "предметам данных не покажу. 🐯",
                     "mood": "neutral", "intent": "help", "facts": {}}
-        vals, cache = [], {}
+        vals: list[tuple] = []
+        cache: dict = {}
         for g in own_groups:
             gl = [l for l in lessons_for(g) if l.subject == subject]
             vals.append((g, _group_avg(_student_rows(db, cfg, g, gl, scale_for(g), cache))))
@@ -2101,10 +2105,12 @@ def _vector_facts(msg: str, user: User, db: Session, cfg: dict, addressee=None) 
         #(`grading.PRACTICE_TYPES`), включая «Н» — она идёт в средний как 2.0. Раньше в
         #списке были только практики с оценкой, и «средний 2.25. Оценки: 2, 3» выглядело
         #арифметической ошибкой Вектора (карта ответов, 07.10.2026).
-        marks = [records.get(l.id) for l in lessons
+        #Выборка уже отсекла занятия без оценки, поэтому `records[l.id]` здесь есть всегда.
+        marks = [records[l.id] for l in lessons
                  if l.subject == subject and W.grading.is_practice(l.type)
                  and (records.get(l.id) == "Н" or W.grading.to_five_point(
-                     records.get(l.id), scale_map.get(l.id, W.grading.DEFAULT_SCALE)) is not None)]
+                     records.get(l.id) or "",
+                     scale_map.get(l.id, W.grading.DEFAULT_SCALE)) is not None)]
         avg_txt = f"средний {p['average']}" if p["average"] else "оценок ещё нет"
         body = (", ".join(marks)) if marks else "—"
         return {"text": f"По предмету «{subject}»: {avg_txt}. Оценки: {body}.",
@@ -2134,8 +2140,8 @@ def _vector_facts(msg: str, user: User, db: Session, cfg: dict, addressee=None) 
                 "no_voice": True}
     if intent == "grades" or intent == "subject_grades":
         per = W.per_subject_averages(lessons, records, cfg, scale=scale_map)
-        graded = [p for p in per if p["average"]]
-        if not graded:
+        with_avg = [p for p in per if p["average"]]
+        if not with_avg:
             return {"text": "Оценок по практикам пока нет — как появятся, покажу. 🐯",
                     "mood": "neutral", "intent": "grades", "facts": {}}
         #Сами оценки рядом со средним: на «мои оценки» одни средние читались как отказ
@@ -2148,9 +2154,9 @@ def _vector_facts(msg: str, user: User, db: Session, cfg: dict, addressee=None) 
                        records.get(l.id), scale_map.get(l.id, W.grading.DEFAULT_SCALE)) is not None)]
             return (("…, " if len(out) > 8 else "") + ", ".join(out[-8:])) if out else "—"
         body = "\n".join(f"• {p['subject']}: средний {p['average']} ({marks_of(p['subject'])})"
-                         for p in graded)
+                         for p in with_avg)
         return {"text": f"Твои оценки по предметам:\n{body}", "mood": "neutral",
-                "intent": "grades", "facts": {"subjects": len(graded)}}
+                "intent": "grades", "facts": {"subjects": len(with_avg)}}
     if intent == "zet":
         return _zet_facts(db, user.surname, user.name, group, cfg, student_id=user.id)
     # average и всё остальное (at_risk/roster/group_stats недоступны студенту)

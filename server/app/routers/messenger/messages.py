@@ -174,13 +174,15 @@ def ai_search_messages(conv_id: str, q: str = Query(""), limit: int = Query(30),
     #даёт индекс по каждому термину; видимость решает прежняя дверь. Индекса нет — хвост.
     qq = _visible_messages_query(db, conv_id, part, user.id)
     floor = qq.with_entities(func.min(Message.id)).scalar() or 0
-    hits = {}                          #термин → id сообщений, найденных по нему индексом
+    by_term: dict[str, set] = {}       #термин → id сообщений, найденных по нему индексом
+    indexed = True
     for term in [needle, *extra]:
         ids = message_search.candidate_ids(db, conv_id, term, min_id=floor)
         if ids is None:
-            hits = None
+            indexed = False
             break
-        hits[term] = set(ids)
+        by_term[term] = set(ids)
+    hits = by_term if indexed else None
     if hits is not None:
         pool = set().union(*hits.values()) if hits else set()
         rows = qq.filter(Message.id.in_(pool)).all() if pool else []
@@ -575,7 +577,7 @@ def message_history(mid: int, user: User = Depends(get_current_user),
         raise HTTPException(status_code=404, detail="Сообщение не найдено")
     edits = (db.query(MessageEdit).filter(MessageEdit.message_id == mid)
              .order_by(MessageEdit.id.asc()).all())
-    versions = [{"body": e.body_before, "at": e.edited_at} for e in edits]
+    versions: list[dict] = [{"body": e.body_before, "at": e.edited_at} for e in edits]
     #Изображение не правится, и текущая версия у него одна — ссылкой, как в ленте.
     current = (media_refs.ref_url("m", str(m.id), m.body or "")
                if (m.kind or "") == "image" else (m.body or ""))
@@ -634,7 +636,7 @@ def list_reactions(mid: int, user: User = Depends(get_current_user),
     _require_participant(db, m.conversation_id, user)
     rows = db.query(MessageReaction).filter(MessageReaction.message_id == mid).all()
     names = _names_for(db, [r.user_id for r in rows])
-    out = {}
+    out: dict[str, list] = {}
     for r in rows:
         out.setdefault(r.emoji, []).append(names.get(r.user_id, r.user_id))
     return {"reactions": [{"emoji": e, "users": u, "count": len(u)} for e, u in out.items()]}

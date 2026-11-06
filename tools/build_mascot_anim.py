@@ -114,6 +114,8 @@ def global_bbox(states: dict) -> tuple:
                 continue
             box = bb if box is None else (min(box[0], bb[0]), min(box[1], bb[1]),
                                           max(box[2], bb[2]), max(box[3], bb[3]))
+    if box is None:
+        raise SystemExit("ни в одном кадре нет непрозрачных пикселей — кадрировать нечего")
     return box
 
 
@@ -122,7 +124,7 @@ def finalize(frames: list[Image.Image], box: tuple) -> list[Image.Image]:
     w = box[2] - box[0]
     h = box[3] - box[1]
     tw = max(1, round(w * TARGET_H / h))
-    return [im.crop(box).resize((tw, TARGET_H), Image.LANCZOS) for im in frames]
+    return [im.crop(box).resize((tw, TARGET_H), Image.Resampling.LANCZOS) for im in frames]
 
 
 def save_webp(frames: list[Image.Image], path: str, loop: int = 0) -> int:

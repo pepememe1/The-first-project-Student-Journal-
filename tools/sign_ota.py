@@ -79,6 +79,9 @@ def sign_payload(payload: bytes, private_pem: bytes) -> str:
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
     key = serialization.load_pem_private_key(private_pem, password=None)
+    #Подпись режется на r||s по 32 байта — ровно P-256, другой ключ телефон не проверит.
+    if not (isinstance(key, ec.EllipticCurvePrivateKey) and isinstance(key.curve, ec.SECP256R1)):
+        raise ValueError("ключ подписи OTA не ECDSA P-256: телефоны такую подпись не примут")
     der = key.sign(payload, ec.ECDSA(hashes.SHA256()))
     r, s = decode_dss_signature(der)
     return base64.b64encode(r.to_bytes(32, "big") + s.to_bytes(32, "big")).decode("ascii")
@@ -100,6 +103,8 @@ def verify_payload(payload: bytes, sig_b64: str, keys: list) -> bool:
     for k in keys:
         try:
             pub = serialization.load_der_public_key(base64.b64decode(k))
+            if not isinstance(pub, ec.EllipticCurvePublicKey):
+                continue
             pub.verify(der, payload, ec.ECDSA(hashes.SHA256()))
             return True
         except (InvalidSignature, ValueError, TypeError):

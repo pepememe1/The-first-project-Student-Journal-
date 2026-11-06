@@ -207,7 +207,9 @@ def _hit(egg_id: str, lucky: bool = False) -> bool:
     if percent:
         return random.random() * 100 < percent
     chance = EGG_CHANCES.get(egg_id)
-    return bool(chance) and random.randint(1, chance) == 1
+    if not chance:
+        return False
+    return random.randint(1, chance) == 1
 
 
 def roll(egg_id: str, user_id: str, db: Session) -> bool:
@@ -364,11 +366,11 @@ def _fail_streak_before_success(attempts: list[bool]) -> int:
     return n
 
 
-def is_night(now: datetime = None) -> bool:
+def is_night(now: datetime | None = None) -> bool:
     return 0 <= (now or _local_now()).hour < 6
 
 
-def birthday_today(user, now: datetime = None) -> bool:
+def birthday_today(user, now: datetime | None = None) -> bool:
     """День рождения — «ДД.ММ», без года: сверяем ровно день и месяц."""
     bd = (getattr(user, "birthday", "") or "").strip()
     if not bd:

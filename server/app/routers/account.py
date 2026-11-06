@@ -124,7 +124,7 @@ def _confirm_identity(db: Session, request: Request, user: User, body: dict, *,
 # ─────────────────────────────────────────────────────────────────────────────────────
 
 @router.post("/me/password")
-def change_own_password(body: dict = Body(...), request: Request = None,
+def change_own_password(request: Request, body: dict = Body(...),
                         user: User = Depends(get_current_user),
                         db: Session = Depends(get_db)):
     """Сменить СВОЙ пароль. Нужен текущий пароль (и код второго фактора, если он есть).
@@ -179,7 +179,7 @@ def my_onboarding(user: User = Depends(get_current_user), db: Session = Depends(
 
 
 @router.post("/me/onboarding/email")
-def onboarding_email(body: dict = Body(...), request: Request = None,
+def onboarding_email(request: Request, body: dict = Body(...),
                      user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     password_recovery.require_onboarding(db, user)
     email = password_recovery.check_onboarding_email(db, user, str(body.get("email") or ""),
@@ -189,7 +189,7 @@ def onboarding_email(body: dict = Body(...), request: Request = None,
 
 
 @router.post("/me/onboarding/password")
-def onboarding_password(body: dict = Body(...), request: Request = None,
+def onboarding_password(request: Request, body: dict = Body(...),
                         user: User = Depends(get_current_user),
                         jti: str = Depends(current_jti), db: Session = Depends(get_db)):
     """Новый пароль вместо выданного. Пароль — дважды, и сверяет его СЕРВЕР тоже.
@@ -241,7 +241,7 @@ def my_sessions(user: User = Depends(get_current_user), jti: str = Depends(curre
 
 
 @router.post("/me/sessions/revoke-others")
-def revoke_other_sessions(request: Request = None, user: User = Depends(get_current_user),
+def revoke_other_sessions(request: Request, user: User = Depends(get_current_user),
                           jti: str = Depends(current_jti), db: Session = Depends(get_db)):
     """«Выйти из всех сессий» — кроме текущей. Снимает и доверие с остальных устройств."""
     n = account_sessions.revoke_others(db, user.login, jti)
@@ -253,7 +253,7 @@ def revoke_other_sessions(request: Request = None, user: User = Depends(get_curr
 
 
 @router.delete("/me/sessions/{sid}")
-def revoke_my_session(sid: str, request: Request = None,
+def revoke_my_session(request: Request, sid: str,
                       user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Закрыть одну сессию. Следующий её запрос получит 401 (`deps.get_current_user`)."""
     if not account_sessions.revoke_one(db, user.login, sid):
@@ -284,7 +284,7 @@ def my_contacts(user: User = Depends(get_current_user), db: Session = Depends(ge
 # Держит `server/tests/test_contacts_reauth.py`.
 
 @router.post("/me/contacts/phone")
-def set_my_phone(body: dict = Body(...), request: Request = None,
+def set_my_phone(request: Request, body: dict = Body(...),
                  user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _confirm_identity(db, request, user, body, what="смена телефона",
                       reject_action="contact.change.reject")
@@ -296,7 +296,7 @@ def set_my_phone(body: dict = Body(...), request: Request = None,
 
 
 @router.post("/me/contacts/email/start")
-def start_my_email(body: dict = Body(...), request: Request = None,
+def start_my_email(request: Request, body: dict = Body(...),
                    user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _confirm_identity(db, request, user, body, what="смена почты",
                       reject_action="contact.change.reject")
@@ -306,7 +306,7 @@ def start_my_email(body: dict = Body(...), request: Request = None,
 
 
 @router.post("/me/contacts/email/confirm")
-def confirm_my_email(body: dict = Body(...), request: Request = None,
+def confirm_my_email(request: Request, body: dict = Body(...),
                      user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     login_guard.confirm_email_verification(db, user, str(body.get("code") or ""), request)
     audit.log(db, request, actor=user.login, role=user.role, action="contact.email_verified",
@@ -319,7 +319,7 @@ def confirm_my_email(body: dict = Body(...), request: Request = None,
 #прежней версии зовёт его без пароля и получает внятный отказ, а не 405.
 @router.post("/me/contacts/email/remove")
 @router.delete("/me/contacts/email")
-def remove_my_email(body: dict = Body(None), request: Request = None,
+def remove_my_email(request: Request, body: dict = Body(None),
                     user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _confirm_identity(db, request, user, body or {}, what="удаление почты",
                       reject_action="contact.change.reject")
@@ -363,7 +363,7 @@ def _scope_student(db: Session, user: User, login: str) -> User:
 
 
 @router.get("/web/accounts/extra")
-def account_extra(login: str = Query(...), request: Request = None,
+def account_extra(request: Request, login: str = Query(...),
                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """«Доп. данные» в редакторе пользователя: сверка контактов и стартовый пароль.
 
@@ -404,7 +404,7 @@ def account_owned(login: str = Query(...),
 
 
 @router.post("/web/accounts/extra")
-def save_account_extra(body: dict = Body(...), request: Request = None,
+def save_account_extra(request: Request, body: dict = Body(...),
                        user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Запись колледжа о контактах человека — ТОЛЬКО администратор."""
     if user.role != "admin":
@@ -429,7 +429,7 @@ def save_account_extra(body: dict = Body(...), request: Request = None,
 
 
 @router.post("/web/accounts/credential/reset")
-def reset_credential(body: dict = Body(...), request: Request = None,
+def reset_credential(request: Request, body: dict = Body(...),
                      user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """«Сбросить» — новый стартовый пароль, снова видимый администратору и куратору.
 
@@ -551,7 +551,7 @@ _ROLLOUT_NOTES = {
 
 
 @router.post("/web/accounts/rollout/export")
-def rollout_export(body: dict = Body(...), request: Request = None,
+def rollout_export(request: Request, body: dict = Body(...),
                    user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Документ .xlsx «№ · ФИО · логин · пароль» для группы.
 
@@ -563,7 +563,8 @@ def rollout_export(body: dict = Body(...), request: Request = None,
     _scope_group(user, group)
     wanted = {str(x) for x in (body.get("student_ids") or [])}
     reset_existing = bool(body.get("reset_existing")) and user.role == "admin"
-    rows, fresh, skipped = [], 0, 0
+    rows: list[dict] = []
+    fresh, skipped = 0, 0
     with throttle.hash_slot(wait=60) as got:
         #Выдача новых паролей считает хеш на каждого — это десятки хешей подряд, и
         #занять ими оба слота значило бы запереть вход всему колледжу. Один слот на всю

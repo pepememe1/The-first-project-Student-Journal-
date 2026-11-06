@@ -63,7 +63,7 @@ def schedule_teacher(name: str = Query(""), category: str = Query(""),
 _OV_DAYS = ["Пнд", "Втр", "Срд", "Чтв", "Птн", "Сбт"]
 
 
-def _apply_overrides(db: Session, group: str, data) -> dict:
+def _apply_overrides(db: Session, group: str, data) -> dict | None:
     """Накладывает админ-правки (ScheduleOverride) ПОВЕРХ портального расписания группы.
     action=set — задать/заменить пару в ячейке (неделя,день,№); remove — скрыть пару.
     Портала нет (data=None) → строим расписание ТОЛЬКО из правок (колледж без портала)."""
@@ -72,7 +72,7 @@ def _apply_overrides(db: Session, group: str, data) -> dict:
         ScheduleOverride.deleted == False).all()  # noqa: E712
     if data is None and not ovs:
         return None
-    base = dict(data) if data else {"name": group, "href": "", "weeks": {}}
+    base: dict = dict(data) if data else {"name": group, "href": "", "weeks": {}}
     # глубокая копия недель, чтобы не мутировать TTL-кэш парсера
     weeks = {wk: {d: [dict(x) for x in ls] for d, ls in dd.items()}
              for wk, dd in (base.get("weeks") or {}).items()}
@@ -401,7 +401,7 @@ def _post_substitutions_batch(db: Session, rows) -> None:
     """Один пост на группу по пачке правок: перечисляем изменённые пары списком."""
     try:
         from ..messenger import notify_substitution
-        by_group = {}
+        by_group: dict[str, list] = {}
         for row in rows:
             by_group.setdefault(row.group_name, []).append(row)
         for group, items in by_group.items():

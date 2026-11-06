@@ -27,6 +27,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Any
 
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -72,8 +73,8 @@ def plan(db, teacher: User, to_scale: str) -> dict:
     if to_scale not in grading.SCALES:
         raise ValueError("Неизвестная шкала")
     from_scale = W.teacher_scale(teacher)
-    out = {"from": from_scale, "to": to_scale, "auto": 0, "untouched": 0, "disputed": [],
-           "_auto_rows": []}
+    out: dict[str, Any] = {"from": from_scale, "to": to_scale, "auto": 0, "untouched": 0,
+                           "disputed": [], "_auto_rows": []}
     if from_scale == to_scale:
         return out
     rows = _scaled_grades(db, teacher)

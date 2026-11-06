@@ -126,7 +126,7 @@ def guide():
 
 
 def save(im, path):
-    base = im.resize((256, 256), Image.LANCZOS)
+    base = im.resize((256, 256), Image.Resampling.LANCZOS)
     base.save(path, format="ICO", sizes=SIZES)
 
 
@@ -137,7 +137,7 @@ def main():
                      ("console", console), ("guide", guide)):
         im = fn()
         save(im, out / ("%s.ico" % name))
-        im.resize((256, 256), Image.LANCZOS).save(out / ("%s.png" % name))
+        im.resize((256, 256), Image.Resampling.LANCZOS).save(out / ("%s.png" % name))
     print("иконки:", out)
 
 

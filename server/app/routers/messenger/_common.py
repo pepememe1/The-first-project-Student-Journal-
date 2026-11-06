@@ -49,7 +49,7 @@ router = APIRouter(prefix="/web/messenger", tags=["messenger"])
 #Кэш сводок: {(беседа, id последнего сообщения) → текст}. В ПАМЯТИ и намеренно: сводка
 #дёшево пересоздаётся, переживать перезапуск ей незачем, а лишняя таблица на боевом VPS
 #(1 ядро, 960 МБ) стоит дороже. Новое сообщение меняет ключ — устаревшее не отдастся.
-_SUMMARY_CACHE = {}
+_SUMMARY_CACHE: dict[tuple, str] = {}
 #Модерация — админ И выделенный модератор (`require_moderation`), отдельный префикс.
 #⚠️ Префикс исторический — `/web/admin/messenger`, хотя админ тут уже не единственный.
 #Менять его нельзя: адрес зашит в клиенте и в уже опубликованном APK, а переименование
@@ -81,7 +81,7 @@ class _WSManager:
         except RuntimeError:
             self._loop = None
 
-    async def connect(self, uid: str, ws: WebSocket, subprotocol: str = None):
+    async def connect(self, uid: str, ws: WebSocket, subprotocol: str | None = None):
         #Если клиент авторизовался через Sec-WebSocket-Protocol, браузер требует, чтобы
         #сервер ЭХОМ вернул один из предложенных сабпротоколов — иначе рукопожатие рвётся.
         await ws.accept(subprotocol=subprotocol)
@@ -239,7 +239,8 @@ def _broadcast(db: Session, conv_id: str, kind: str = "changed"):
         _hook_log.warning("беседа: сигнал другим процессам не отправлен (%s)", type(e).__name__)
 
 
-def _notify_recipients(db: Session, conv: Conversation, sender: User, skip_ids: set = None):
+def _notify_recipients(db: Session, conv: Conversation, sender: User,
+                       skip_ids: set | None = None):
     """Пуш о новом сообщении получателям, которых НЕТ в приложении (по presence). Через
     RuStore Push, как уведомления об оценке. Контент НЕ уходит третьей стороне (§12 плана):
     заголовок — имя отправителя/название беседы, тело — нейтральное «Новое сообщение».
@@ -419,8 +420,8 @@ def _sender_aliases(db: Session, sender_ids, viewer_id: str = "") -> dict:
     return {u.id: moderator_alias(u) for u in rows if _masked_for(u, viewer)}
 
 
-def _safe_user(u: User, online_logins: set = None, muted: bool = False, status: dict = None,
-               viewer=None) -> dict:
+def _safe_user(u: User, online_logins: set | None = None, muted: bool = False,
+               status: dict | None = None, viewer=None) -> dict:
     """Безопасные поля пользователя для карточки/каталога (НИЧЕГО, что помогает входу в
     чужой аккаунт — см. MESSENGER-PLAN.md §9: без логина, почты, телефона, хэша, device-id).
     У студента — группа; у преподавателя — предметы, которые ведёт. online — по presence.
@@ -443,7 +444,7 @@ def _safe_user(u: User, online_logins: set = None, muted: bool = False, status: 
         #своём профиле, и в чужом. Год мы не храним вовсе, поэтому возраст отсюда не
         #вычисляется — показываем ровно то, что нужно, чтобы поздравить.
         "birthday": u.birthday or "",
-        "online": bool(online_logins) and (u.login in online_logins),
+        "online": u.login in (online_logins or ()),
         #Аватарка (обрезанная 256×256 data:URL из prefs) — её видят ВСЕ (карточка, список,
         #модерация). Это публичное «лицо» аккаунта, не чувствительное поле.
         #Клиенту, который умеет, — ссылкой, а не картинкой в JSON (`media_refs`).
@@ -970,7 +971,7 @@ def _parse_mentions(db: Session, body: str, participant_ids) -> list:
     if not ids or "@" not in body:
         return []
     rows = db.query(User).filter(User.id.in_(ids)).all()
-    surnames = {}
+    surnames: dict[str, str] = {}
     for u in rows:
         first = (user_fio(u) or "").split(" ", 1)[0].strip().lower()
         if first:
@@ -1031,7 +1032,7 @@ def _body_snapshot(m) -> str:
     return m.body or ""
 
 
-def _msg_out(m: Message, me_id: str = "", sender_name: str = "", att: dict = None,
+def _msg_out(m: Message, me_id: str = "", sender_name: str = "", att: dict | None = None,
              sender_alias: str = "") -> dict:
     """Сериализация сообщения для клиента. Удалённое-у-всех отдаём тумбстоуном (без текста).
     `mine` вычисляет сервер (клиент своего id не знает — в JWT/сторе только логин+роль).
@@ -1099,7 +1100,7 @@ def _attach_reactions(db: Session, msgs: list, me_id: str) -> None:
     if not ids:
         return
     rows = db.query(MessageReaction).filter(MessageReaction.message_id.in_(ids)).all()
-    by_msg = {}
+    by_msg: dict[int, dict] = {}
     for r in rows:
         grp = by_msg.setdefault(r.message_id, {})
         cell = grp.setdefault(r.emoji, {"emoji": r.emoji, "count": 0, "mine": False})
@@ -1819,7 +1820,7 @@ def _report_groups_for(db: Session, user: User) -> list:
     return []
 
 
-def _resolve_report_group(arg: str, conv: Conversation, allowed: list) -> str:
+def _resolve_report_group(arg: str, conv: Conversation | None, allowed: list) -> str:
     """Какая группа имеется в виду: аргумент команды → канал отчётов → единственная
     курируемая группа. Угадывать при неоднозначности нельзя — отчёт не по той группе
     это выдача чужих оценок, поэтому в спорном случае просим уточнить."""
@@ -1861,25 +1862,25 @@ def _create_report(db: Session, group_name: str, user: User, conv_ids: list,
                          semester=semester, cutoff_date=_iso_to_ddmmyyyy(now),
                          created_by=user.id, created_at=now, conversation_id=conv_ids[0]))
     db.commit()
-    first = None
+    made: list[Message] = []
     for cid in conv_ids:
         m = Message(conversation_id=cid, sender_id=user.id, body=rid,
                     created_at=_now(), kind="report", body_format="plain",
                     #nonce ставим только ПЕРВОМУ сообщению: он уникален на беседу, и
                     #повтор запроса найдёт именно его (см. проверку в send_message).
-                    client_nonce=(nonce if first is None else ""))
+                    client_nonce=(nonce if not made else ""))
         db.add(m)
         db.commit()
         db.refresh(m)
-        if first is None:
-            first = m
+        if not made:
             rep = db.query(CuratorReport).filter(CuratorReport.id == rid).first()
             if rep is not None:
                 rep.message_id = m.id
                 db.commit()
+        made.append(m)
         _unhide_participants(db, cid)      #«удалённый» чат возвращается с новым сообщением
         _broadcast(db, cid)
-    return first
+    return made[0]
 
 
 def _handle_report_command(db: Session, conv_id: str, body: str, user: User,

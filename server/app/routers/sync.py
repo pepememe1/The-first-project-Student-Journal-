@@ -588,7 +588,8 @@ def _scope_for_student(changes: dict, user: User, db: Session) -> None:
         return row_student_id(row.get("student_id"), row.get("id")) == me != ""
 
     grades = changes.get("grades") or []
-    own_lessons = None
+    #Пустое множество, а не None: читается оно только после legacy_candidate, а тогда уже заполнено.
+    own_lessons: set[str] = set()
     if any(legacy_candidate(gr) for gr in grades):
         #Занятия группы — из БАЗЫ, а не из ответа: в дельте их там может не быть. С
         #удалёнными — надгробие оценки обязано доехать туда же, куда доехала оценка.
@@ -855,8 +856,8 @@ def _pull_page(db: Session, user: User, cursor: int, limit: int, scope: str,
 
 
 @router.get("/pull")
-def pull(since: str = "", cursor: Optional[int] = None, limit: int = PAGE_DEFAULT,
-         scope: str = "", epoch: str = "", request: Request = None,
+def pull(request: Request, since: str = "", cursor: Optional[int] = None,
+         limit: int = PAGE_DEFAULT, scope: str = "", epoch: str = "",
          user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Отдать изменения: по номеру (`cursor`, программа 4.1+) или по времени (`since`).
 
@@ -899,7 +900,7 @@ def _read_head() -> dict:
 
 
 @router.get("/head")
-async def head(after: int = -1, wait: int = 0, request: Request = None,
+async def head(request: Request, after: int = -1, wait: int = 0,
                user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Номер головы потока — дёшево; с `wait` — долгий опрос (W-20).
 
@@ -934,7 +935,7 @@ def _digest_columns(name: str, model) -> list:
 
 
 @router.get("/digest")
-def digest(request: Request = None, user: User = Depends(get_current_user),
+def digest(request: Request, user: User = Depends(get_current_user),
            db: Session = Depends(get_db)):
     """«Сверщик»: отпечаток того, что эта копия ОБЯЗАНА содержать (26.09.2026, П16).
 
@@ -1094,7 +1095,7 @@ def _notify_homework_from_sync(db: Session, lesson: dict) -> None:
 
 
 @router.post("/push")
-def push(payload: dict = Body(...), request: Request = None,
+def push(request: Request, payload: dict = Body(...),
          user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Принять изменения от клиента. Права — по роли (PUSH_SCOPE).
 
@@ -1136,7 +1137,8 @@ def push(payload: dict = Body(...), request: Request = None,
     is_teacher = user.role == "teacher"
     #Конфиг читаем ОДИН раз на запрос: доменные правила ниже спрашивают у него текущий
     #термин, а push бывает на тысячу строк.
-    domain_cfg = None
+    #Пустой, а не None: читают его только ветки `is_teacher`, а там он уже загружен.
+    domain_cfg: dict = {}
     if is_teacher:
         from ..webdata import load_config as _load_config
         domain_cfg = _load_config(db)
@@ -1264,7 +1266,7 @@ def push(payload: dict = Body(...), request: Request = None,
             #ТРОГАТЬ уже существующий — ни обнулить, ни подменить. Смена пароля идёт
             #своими эндпоинтами, а не попутно синхронизацией (см. _NEVER_BLANK).
             item = {k: v for k, v in item.items()
-                    if not (k in _NEVER_BLANK and getattr(existing, k, ""))}
+                    if not (k in _NEVER_BLANK and getattr(existing, k, None))}
             #Поле, присланное пустым, при непустом серверном — это «клиент его не
             #знает», а не «человек его очистил» (см. _KEEP_WHEN_BLANK выше).
             for _blank in [k for k, v in item.items()

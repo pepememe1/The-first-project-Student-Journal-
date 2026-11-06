@@ -52,6 +52,7 @@ import os
 import socket
 import threading
 import time
+from typing import Any
 
 import log
 
@@ -1326,7 +1327,7 @@ def install_sync_status(app) -> None:
         #никем, и человек выходил с оценками, ждущими его на чужом компьютере.
         #Очередь не прочиталась — признака нет вовсе, а не `False`: «не знаем» и «всё
         #ушло» для человека разные ответы.
-        extra = {}
+        extra: dict[str, Any] = {}
         try:
             from desktop import desk_outbox
             outbox = desk_outbox.counts(who["login"])
@@ -1923,7 +1924,7 @@ async def _replay_locally(request, call_next):
 #Один фоновый поток «зеркало после записи» на процесс: запись, пришедшая, пока он идёт,
 #не заводит второй, а просит его пройти ещё раз (её могло не быть в уже снятом снимке).
 _REFRESH_LOCK = threading.Lock()
-_refresh = {"asked": 0, "done": 0, "thread": None}
+_refresh: dict[str, Any] = {"asked": 0, "done": 0, "thread": None}
 
 
 def _refresh_worker() -> None:
@@ -2410,8 +2411,8 @@ def machine_device_id() -> str:
         return ""
 
 
-def _forward_to_server(method: str, path: str, payload: dict = None,
-                       params: dict = None) -> tuple:
+def _forward_to_server(method: str, path: str, payload: dict | None = None,
+                       params: dict | None = None) -> tuple:
     """Переслать запрос на боевой сервер БЕЗ авторизации. Возвращает (код, данные).
 
     Именно без авторизации, и это не упущение: подтверждение устройства по построению
@@ -2830,12 +2831,12 @@ def _fast_mimetypes() -> None:
     db = mimetypes.MimeTypes()
     for ext, typ in _EXTRA_MIME.items():
         db.add_type(typ, ext)
-    mimetypes._db = db
+    mimetypes._db = db               # type: ignore[attr-defined]  # закрытое поле модуля
     mimetypes.encodings_map = db.encodings_map
     mimetypes.suffix_map = db.suffix_map
     mimetypes.types_map = db.types_map[True]
     mimetypes.common_types = db.types_map[False]
-    mimetypes._gb_fast = True
+    mimetypes._gb_fast = True        # type: ignore[attr-defined]  # наша метка «уже сделано»
 
 
 def install_schedule_cache() -> int:

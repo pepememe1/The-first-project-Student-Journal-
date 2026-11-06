@@ -653,10 +653,10 @@ def _parse_pdf_plan(content: bytes) -> list[dict]:
         logger.warning("[esstu] не удалось открыть PDF учебного плана: %s", e)
         return []
 
-    anchor_col = None
-    anchor_index_col = None
-    anchor_width = None
-    anchor_rows = None
+    anchor_col: int | None = None
+    anchor_index_col: int | None = None
+    anchor_width: int | None = None
+    anchor_rows: list[list] | None = None
     out: list[dict] = []
     try:
         with pdf:
@@ -684,7 +684,9 @@ def _parse_pdf_plan(content: bytes) -> list[dict]:
                             anchor_width = max(len(r) for r in table if r)
                             anchor_rows = table
 
-            if anchor_col is None:
+            #Четыре якоря ставятся вместе, в одной ветке выше; проверка всех — для mypy.
+            if (anchor_col is None or anchor_index_col is None or anchor_width is None
+                    or anchor_rows is None):
                 logger.warning("[esstu] в PDF учебного плана не нашлось таблицы с "
                                "определяемой колонкой часов (структура непривычная — "
                                "план не прочитан, а не выдуман)")
