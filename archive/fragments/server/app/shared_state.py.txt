@@ -1,0 +1,23 @@
+Фрагменты, вырезанные из server/app/shared_state.py 05.11.2026 (ревью 05.11.2026: вызывающих в продукте нет, гейт CI tools/code_health.py dead. Архив: не исполняется, не импортируется, не проверяется.)
+
+# ── из server/app/shared_state.py: degraded (строки 424–426 до переноса) ──
+# докстринг обещал показ в /health и «Сервере», вызывающих не было; признак отдаёт describe()['degraded'].
+def degraded() -> bool:
+    """Была ли деградация. Показывается в /health и в разделе «Сервер»."""
+    return _degraded
+
+# ── из server/app/shared_state.py: window_clear (строки 555–556 до переноса) ──
+# сброс скользящего окна: вызывающих в продукте не было.
+def window_clear(key: str) -> None:
+    _call("window_clear", _PREFIX + key)
+
+# ── из server/app/shared_state.py: _MemoryBackend.window_clear (строки 207–209 до переноса) ──
+# метод движка «память» под window_clear модуля.
+    def window_clear(self, key: str) -> None:
+        with self._lock:
+            self._windows.pop(key, None)
+
+# ── из server/app/shared_state.py: _RedisBackend.window_clear (строки 325–326 до переноса) ──
+# метод движка Redis под window_clear модуля.
+    def window_clear(self, key: str) -> None:
+        self._r.delete(key)

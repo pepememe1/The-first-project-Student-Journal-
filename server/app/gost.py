@@ -11,8 +11,8 @@ gost.py — Криптографический слой на ГОСТ для з�
 ЧТО ДАёт:
   • encrypt/decrypt — блочный шифр «Кузнечик» (ГОСТ 34.12-2018), режим CTR + имитовставка
     HMAC-Стрибог (encrypt-then-MAC) → конфиденциальность + целостность;
-  • blind_index — HMAC-Стрибог(ключ_индекса, значение): детерминированный «слепой индекс»
-    для поиска по зашифрованному полю (напр. логин=email) БЕЗ хранения открытого значения;
+  • слепой индекс для поиска по зашифрованному полю (HMAC-Стрибог) не подключён ни разу и
+    05.11.2026 вынесен в archive/fragments/server/app/gost.py.txt; ключ индекса остался;
   • backend_info — какой движок используется и СЕРТИФИЦИРОВАН ли он (для журнала/аудита).
 
 КЛЮЧИ (в .env, НЕ в git, НЕ в БД; на бою — в хранилище СКЗИ/на токене Рутокен/JaCarta):
@@ -90,15 +90,6 @@ def _streebog256(data: bytes) -> bytes:
     h = gosthash.new("streebog256")
     h.update(data)
     return h.digest()
-
-
-def blind_index(value: str) -> str:
-    """Детерминированный «слепой индекс» значения (для поиска по зашифрованному полю).
-    HMAC-Стрибог(index_key, value). Открытое значение по индексу не восстановить."""
-    v = (value or "").strip().lower().encode("utf-8")
-    key = _index_key()
-    #HMAC поверх Стрибог-256 (совместимо и с OpenSSL-движком, и с gostcrypto).
-    return hmac.new(key, v, lambda: _StreebogHasher()).hexdigest()
 
 
 class _StreebogHasher:

@@ -19,10 +19,11 @@ postgresql` отвечал inactive), а ветка PostgreSQL не провер
 объёмы колледжа — тысячи строк, а не миллионы. На машине ВСГУТУ (Ryzen 9, 32 ГБ)
 запас только вырастет.
 """
+import importlib
 import re
 
 from sqlalchemy import create_engine, event
-from sqlalchemy.orm import sessionmaker, declarative_base
+from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from .config import DATABASE_URL, DB_KEY
@@ -186,7 +187,11 @@ if _IS_SQLITE:
 
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
-Base = declarative_base()
+
+
+class Base(DeclarativeBase):
+    """Общая база моделей. Класс, а не `declarative_base()`: для проверки типов прежняя
+    база была безымянной, и каждая колонка читалась как Column[str] вместо str (05.11.2026)."""
 
 
 def get_db():
@@ -200,7 +205,8 @@ def get_db():
 
 def init_db():
     """Создаёт таблицы, если их нет. Вызывается при старте приложения."""
-    from . import models  #noqa: F401 — регистрируем модели в метаданных
+    #Импорт ради побочного эффекта: классы моделей регистрируются в метаданных Base.
+    importlib.import_module(__package__ + ".models")
     Base.metadata.create_all(bind=engine)
     _ensure_user_prefs_column()
     _ensure_user_patronymic_column()

@@ -163,12 +163,6 @@ def test_windows_do_not_leak_between_keys(backend):
     assert backend.window_count("b", 60) == 0
 
 
-def test_window_clear_resets(backend):
-    backend.window_add("w", 60)
-    backend.window_clear("w")
-    assert backend.window_count("w", 60) == 0
-
-
 # ─────────────────────────────────────────────────────────────────────────────────────
 # Поток с номерами — живая консоль администратора и рассылка
 # ─────────────────────────────────────────────────────────────────────────────────────
@@ -249,7 +243,7 @@ def test_a_dead_redis_degrades_loudly_instead_of_pretending(monkeypatch, caplog)
     S.set("k", 1)
     assert S.get("k") == 1
     #...но честно говорит, что общего состояния нет, и не пускает воркеров.
-    assert S.degraded() is True
+    assert S.describe()["degraded"] is True
     assert S.available() is False
     monkeypatch.setenv("GRADEBOOK_WORKERS", "8")
     assert S.workers_allowed() == 1
@@ -404,7 +398,7 @@ def test_a_bad_value_does_not_switch_off_shared_state(monkeypatch):
     S.set("норм", {"a": 1})                       #движок поднят и работает
     with pytest.raises(TypeError):
         S.set("плохое", {"b": b"\x00"})
-    assert S.degraded() is False, (
+    assert S.describe()["degraded"] is False, (
         "наша ошибка сериализации засчиталась как отказ хранилища — все процессы "
         "молча ушли бы на поворкерные ограничители")
     assert S.available() is True

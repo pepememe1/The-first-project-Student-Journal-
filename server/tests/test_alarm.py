@@ -294,10 +294,10 @@ def test_inside_probe_says_no_when_nothing_listens():
 
 
 def test_silent_watch_is_an_alert_in_the_evening_letter():
-    alarm.heartbeat(now=0)
+    alarm.record_uptime("ok", now=0)
     sec = {"alarms": alarm.summary(now=3600)}
     assert any("Сторож тревог молчит" in a for a in nightly_report.alerts({"security": sec}))
-    alarm.heartbeat(now=3500)
+    alarm.record_uptime("ok", now=3500)
     sec = {"alarms": alarm.summary(now=3600)}
     assert not any("молчит" in a for a in nightly_report.alerts({"security": sec}))
 

@@ -31,7 +31,7 @@ shared_state.py — ОДНА ДВЕРЬ к состоянию, которое о
     ограничитель не смог посчитать попытки, следовательно никто не входит;
   • продолжить на памяти (fail open) — значит, что ограничители тихо становятся
     поворкерными, то есть в N раз слабее, и никто об этом не узнает.
-Принято второе, НО с громким сигналом: `degraded()` поднимается, в обычный лог уходит
+Принято второе, НО с громким сигналом: поднимается `describe()["degraded"]`, в обычный лог уходит
 предупреждение (один раз, а не на каждый запрос), и признак виден в `/health` и в
 разделе «Сервер». Тихая деградация запрещена; шумная — допустимый размен, потому что
 запертый вход это отказ продукта, а ослабленный ограничитель — ухудшение защиты, от
@@ -204,10 +204,6 @@ class _MemoryBackend:
                 self._windows.pop(key, None)
             return len(marks)
 
-    def window_clear(self, key: str) -> None:
-        with self._lock:
-            self._windows.pop(key, None)
-
     #── поток с номерами ────────────────────────────────────────────────────────────
     def stream_append(self, channel: str, payload: dict, maxlen: int = 500) -> int:
         with self._lock:
@@ -326,9 +322,6 @@ class _RedisBackend:
             pipe.zcard(key)
             return pipe.execute()[1]
 
-    def window_clear(self, key: str) -> None:
-        self._r.delete(key)
-
     #── поток с номерами ────────────────────────────────────────────────────────────
     def stream_append(self, channel: str, payload: dict, maxlen: int = 500) -> int:
         seq = self._r.incr(channel + ":seq")
@@ -419,11 +412,6 @@ def _mark_degraded(why: str) -> None:
 def available() -> bool:
     """Настоящее ли общее состояние (переживает процесс и видно соседям)."""
     return bool(getattr(backend(), "shared", False)) and not _degraded
-
-
-def degraded() -> bool:
-    """Была ли деградация. Показывается в /health и в разделе «Сервер»."""
-    return _degraded
 
 
 def describe() -> dict:
@@ -555,10 +543,6 @@ def window_add(key: str, window: float) -> int:
 
 def window_count(key: str, window: float) -> int:
     return _call("window_count", _PREFIX + key, window)
-
-
-def window_clear(key: str) -> None:
-    _call("window_clear", _PREFIX + key)
 
 
 def purge() -> int:

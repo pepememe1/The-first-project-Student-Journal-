@@ -312,7 +312,7 @@ def test_moderation_chat_user_and_admin_reply(client):
     #Админ читает беседу и отвечает — видит ФИО автора (иначе не понять, кто писал).
     #
     #⚠️ Проверяем СВОЙСТВО, а не полный список: с 12.09.2026 в эту беседу пишет ещё и
-    #автоответчик обращений (`on_moderation_message`), и сверка списка целиком краснела бы
+    #автоответчик обращений (`route_moderation_message`), и сверка списка целиком краснела бы
     #на законной правке продукта, подталкивая «просто обновить ожидание».
     msgs = client.get(f"/web/admin/messenger/conversations/{conv}/messages", headers=admin).json()["messages"]
     mine = [x for x in msgs if x["body"] == "помогите"]

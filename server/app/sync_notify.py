@@ -101,7 +101,7 @@ def install(session_factory) -> None:
     #⚠️ `after_soft_rollback` передаёт ДВА аргумента (сессию и откатываемую транзакцию).
     #С одним параметром слушатель падал TypeError на КАЖДОМ `db.rollback()` — то есть
     #любая ручка, откатывающая транзакцию в обработчике ошибки, отвечала бы 500 вместо
-    #своего ответа. Поймал полный серверный прогон 27.09.2026 (`test_event_outbox.py`);
+    #своего ответа. Поймал полный серверный прогон 27.09.2026 (`test_event_outbox.py`, с 05.11.2026 в `archive/tests/`);
     #держит `test_sync_change_seq.py::test_rollback_survives_the_sync_notify_listener`.
     def _after_rollback(session, _previous_transaction):
         session.info.pop("_sync_dirty", None)

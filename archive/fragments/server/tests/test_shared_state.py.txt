@@ -1,0 +1,8 @@
+Фрагменты, вырезанные из server/tests/test_shared_state.py 05.11.2026 (ревью 05.11.2026: вызывающих в продукте нет, гейт CI tools/code_health.py dead. Архив: не исполняется, не импортируется, не проверяется.)
+
+# ── из server/tests/test_shared_state.py: test_window_clear_resets (строки 166–169 до переноса) ──
+# тест window_clear — вместе с ним.
+def test_window_clear_resets(backend):
+    backend.window_add("w", 60)
+    backend.window_clear("w")
+    assert backend.window_count("w", 60) == 0

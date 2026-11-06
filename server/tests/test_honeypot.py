@@ -18,8 +18,8 @@ from conftest import make_admin, make_teacher
 
 def _reset():
     throttle.reset()
-    canary.reset_seen()
-    canary.reset_mine()
+    canary.reset_seen_for_tests()
+    canary.reset_mine_for_tests()
 
 
 def _rows(action=None):

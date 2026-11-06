@@ -1,0 +1,8 @@
+Фрагменты, вырезанные из server/app/alarm.py 05.11.2026 (ревью 05.11.2026: вызывающих в продукте нет, гейт CI tools/code_health.py dead. Архив: не исполняется, не импортируется, не проверяется.)
+
+# ── из server/app/alarm.py: heartbeat (строки 172–175 до переноса) ──
+# отметку «сторож жив» пишет record_uptime каждую минуту; отдельный heartbeat звали только тесты.
+def heartbeat(now: float | None = None) -> None:
+    def apply(st):
+        st["heartbeat"] = time.time() if now is None else now
+    update_state(apply)

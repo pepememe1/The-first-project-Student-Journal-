@@ -11,6 +11,7 @@ diag_gigachat.py — расширенная диагностика «почем�
   • несколько попыток подряд — чтобы поймать нестабильность;
   • сравнение DNS на российском (ya.ru) и зарубежном (ipapi.co) хосте.
 """
+import importlib.util
 import os
 import socket
 import sys
@@ -89,10 +90,10 @@ def check_host(host, port, what):
 
 def main():
     print("=== Диагностика GigaChat (расширенная) ===\n")
-    try:
-        import gigachat  #noqa: F401
+    #Наличие пакета — по find_spec: сам импорт здесь не нужен.
+    if importlib.util.find_spec("gigachat") is not None:
         print("[1] Пакет gigachat: установлен (ок)\n")
-    except ImportError:
+    else:
         print("[1] Пакет gigachat: НЕ установлен  ->  pip install gigachat\n")
 
     proxy = show_proxies()

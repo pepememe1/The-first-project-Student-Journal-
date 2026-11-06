@@ -165,7 +165,7 @@ def should_record(ip: str, now: float = 0.0) -> bool:
     return True
 
 
-def reset_seen() -> None:
+def reset_seen_for_tests() -> None:
     """Сброс дедупликации — для тестов."""
     _seen.clear()
 
@@ -344,6 +344,6 @@ def mine_headers(ip: str, now: float = 0.0) -> dict:
     return {MINE_HEADER: value}
 
 
-def reset_mine() -> None:
+def reset_mine_for_tests() -> None:
     """Сброс счётчика Moving Target — для тестов."""
     _mine_hits.clear()

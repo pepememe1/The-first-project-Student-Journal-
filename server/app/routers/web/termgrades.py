@@ -75,7 +75,9 @@ def teacher_set_term_grade(payload: dict = Body(...),
     row.deleted = (grade == "")
     row.student_id = stud.id        #этап 1 миграции — см. /web/teacher/grade
     db.commit()
-    new_seq = int(row.change_seq or 0)
+    #change_seq моделям синка добавляет цикл в models.py — в объявлении класса его не видно.
+    #Обращение прямое, а не getattr с умолчанием: пропавшая колонка должна падать, а не давать 0.
+    new_seq = int(row.change_seq or 0)  # type: ignore[union-attr]
     audit.log(db, actor=user.login, role=user.role, action="term_grade.set",
               target=f"{surname} {name}", detail=f"{subject} · {ty}·{ts} = {grade}")
     #Период — в ответе (W-08, как у создания занятия): очередь программы досылает его

@@ -1,0 +1,36 @@
+Фрагменты, вырезанные из server/tests/test_translate.py 05.11.2026 (ревью 05.11.2026: вызывающих в продукте нет, гейт CI tools/code_health.py dead. Архив: не исполняется, не импортируется, не проверяется.)
+
+# ── из server/tests/test_translate.py: test_no_test_here_depends_on_a_real_argos_install (строки 412–443 до переноса) ──
+# сторож «кто подменяет engine_available, подменяет и status» — без engine_available предмета нет.
+def test_no_test_here_depends_on_a_real_argos_install():
+    """🔒 СТОРОЖ: прогон этого файла не имеет права зависеть от машины.
+
+    02.09.2026 пять тестов были зелёными у того, у кого установлен Argos с моделями, и
+    красными у остальных — фикстура подменяла `engine_available`, а продукт с того же дня
+    спрашивает `status()`. Обнаружилось это случайно; молчаливая половина той же болезни
+    хуже — «25 зелёных» у двух людей означали бы разные прогоны, и никто бы не знал.
+
+    Проверяем СВОЙСТВО текста тестов: кто подменяет доступность переводчика, обязан
+    подменить `status` — единственную функцию, которую спрашивает `translate()`. Патч
+    одной лишь `engine_available` означает, что тест унаследует состояние машины.
+
+    ⚠️ Сторож нарочно текстовый: поведение «тест зависит от машины» изнутри одного
+    прогона не измерить — на машине, где Argos не установлен, обе ветки совпадают.
+    """
+    import os
+    import re
+    here = os.path.dirname(os.path.abspath(__file__))
+    body = open(os.path.join(here, "test_translate.py"), encoding="utf-8").read()
+
+    #Режем по функциям: патч в одной не оправдывает его отсутствие в соседней.
+    blocks = re.split(r"^def ", body, flags=re.M)
+    guilty = []
+    for block in blocks:
+        if 'monkeypatch.setattr(translate_service, "engine_available"' not in block:
+            continue
+        if 'monkeypatch.setattr(translate_service, "status"' in block:
+            continue
+        guilty.append(block.split("(")[0].strip()[:60])
+    assert not guilty, (
+        "эти тесты подменяют engine_available, но не status — они унаследуют состояние "
+        "машины и будут зелёными только там, где установлен Argos: %s" % ", ".join(guilty))

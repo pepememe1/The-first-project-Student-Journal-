@@ -1,0 +1,6 @@
+Фрагменты, вырезанные из server/app/vuln_watch.py 05.11.2026 (ревью 05.11.2026: вызывающих в продукте нет, гейт CI tools/code_health.py dead. Архив: не исполняется, не импортируется, не проверяется.)
+
+# ── из server/app/vuln_watch.py: kev_ids (строки 152–153 до переноса) ──
+# множество CVE из KEV; сторож пользуется kev_feed напрямую.
+def kev_ids(fetch=_http_json) -> set:
+    return {v["cveID"] for v in kev_feed(fetch)}

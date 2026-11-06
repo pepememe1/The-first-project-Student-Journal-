@@ -1,0 +1,11 @@
+Фрагменты, вырезанные из server/app/translate_service.py 05.11.2026 (ревью 05.11.2026: вызывающих в продукте нет, гейт CI tools/code_health.py dead. Архив: не исполняется, не импортируется, не проверяется.)
+
+# ── из server/app/translate_service.py: engine_available (строки 130–136 до переноса) ──
+# прежняя проверка импортом argostranslate (252.7 МБ); с 02.09.2026 доступность решает status() через find_spec, эту функцию только подменяли тесты.
+def engine_available() -> bool:
+    """Установлен ли пакет argostranslate. Без него перевод честно не работает."""
+    try:
+        import argostranslate.translate  # noqa: F401
+        return True
+    except Exception:
+        return False

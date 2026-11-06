@@ -149,10 +149,6 @@ def kev_feed(fetch=_http_json) -> list:
     return feed
 
 
-def kev_ids(fetch=_http_json) -> set:
-    return {v["cveID"] for v in kev_feed(fetch)}
-
-
 def in_stack(entry: dict) -> bool:
     name = ("%s %s" % (entry.get("vendorProject"), entry.get("product"))).lower()
     return any(s in name for s in STACK)

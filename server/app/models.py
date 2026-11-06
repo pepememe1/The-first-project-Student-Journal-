@@ -11,6 +11,7 @@ models.py — Таблицы БД (SQLAlchemy).
 from typing import Any
 
 from sqlalchemy import Column, Integer, String, Boolean, JSON, Float
+from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
 
@@ -18,44 +19,44 @@ from .db import Base
 class User(Base):
     """Пользователь: администратор / модератор / преподаватель / студент / родитель."""
     __tablename__ = "users"
-    id = Column(String, primary_key=True)              #uuid
+    id: Mapped[str] = mapped_column(String, primary_key=True)              #uuid
     #⚠️ РОЛЬ — ПРОСТАЯ СТРОКА, И БАЗА ЕЁ НЕ ОГРАНИЧИВАЕТ. Значит опечатка в ней заводит
     #человека, который не подходит ни под одну проверку: войти он сможет, а не увидит
     #ничего и нигде, причём молча. Единственный список известных ролей —
     #`deps.KNOWN_ROLES`, и новая роль обязана попасть туда же, а не «просто записаться».
-    role = Column(String, nullable=False)              #admin | moderator | teacher | student | parent
-    login = Column(String, index=True, default="")
-    password_hash = Column(String, default="")
+    role: Mapped[str] = mapped_column(String, nullable=False)              #admin | moderator | teacher | student | parent
+    login: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    password_hash: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Когда пароль выдавали в последний раз (ISO-строка, как updated_at). Нужна админу,
     #чтобы понимать, свежий пароль у человека или выдан полгода назад: САМ пароль
     #показать нельзя — в базе только необратимый хеш. Пусто = пароль не менялся с тех
     #пор, как у учётной записи появилось это поле (задним числом дату не выдумываем).
-    password_set_at = Column(String, default="")
+    password_set_at: Mapped[str] = mapped_column(String, default="", nullable=True)
     #День рождения в виде «ДД.ММ», БЕЗ ГОДА. Год здесь не нужен ни для чего: поздравление
     #смотрит только на день и месяц, а полная дата рождения — совсем другой уровень
     #чувствительности и лишний повод объясняться при проверке 152-ФЗ. Задаёт админ;
     #пусто честно значит «не знаем», и тогда никого не поздравляем.
-    birthday = Column(String, default="")
-    full_name = Column(String, default="")             #ФИО (у преподавателя — ключ)
-    surname = Column(String, default="")
+    birthday: Mapped[str] = mapped_column(String, default="", nullable=True)
+    full_name: Mapped[str] = mapped_column(String, default="", nullable=True)             #ФИО (у преподавателя — ключ)
+    surname: Mapped[str] = mapped_column(String, default="", nullable=True)
     #ВАЖНО: name хранит «Имя Отчество» (полную форму) и служит КЛЮЧОМ оценок
     #(grades.student_n = name) и ключом студента при синке (stud:surname|name|group).
     #Менять его формат нельзя — иначе осиротеют оценки и рассинхронится десктоп.
-    name = Column(String, default="")
+    name: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Отчество ОТДЕЛЬНЫМ полем (для раздельного показа/ввода). Дублирует хвост name,
     #но name остаётся неизменным ключом. first_name для показа = name без patronymic.
-    patronymic = Column(String, default="")
-    group_name = Column(String, default="")            #для студента
-    subjects = Column(JSON, default=list)              #для преподавателя
-    group_assignments = Column(JSON, default=dict)     #для преподавателя
+    patronymic: Mapped[str] = mapped_column(String, default="", nullable=True)
+    group_name: Mapped[str] = mapped_column(String, default="", nullable=True)            #для студента
+    subjects: Mapped[Any] = mapped_column(JSON, default=list, nullable=True)              #для преподавателя
+    group_assignments: Mapped[Any] = mapped_column(JSON, default=dict, nullable=True)     #для преподавателя
     #Группы, которые преподаватель КУРИРУЕТ (роль куратора). Непустой список = куратор;
     #отдельная роль не заводится (role остаётся teacher). Куратор ВИДИТ все предметы своих
     #групп (в т.ч. чужие) в режиме ТОЛЬКО ЧТЕНИЕ — см. routers/web.py /web/curator/*.
-    curated_groups = Column(JSON, default=list)
+    curated_groups: Mapped[Any] = mapped_column(JSON, default=list, nullable=True)
     #Личные настройки пользователя (тема оформления и пр.). Меняет ТОЛЬКО сам
     #пользователь через self-эндпоинт POST /me/prefs (роли/пароль не затрагиваются).
     #Уезжает клиентам обычным pull (как и прочие столбцы) — так тема «роумится».
-    prefs = Column(JSON, default=dict)
+    prefs: Mapped[Any] = mapped_column(JSON, default=dict, nullable=True)
     #🔢 ПУБЛИЧНЫЙ НОМЕР МОДЕРАТОРА (12.09.2026, требование Влада). Людям модератор
     #известен как «Модератор №7», а КТО за номером — видит только администратор на своей
     #странице. Причина не в секретности ради секретности: модератор разбирает конфликты,
@@ -66,16 +67,16 @@ class User(Base):
     #⚠️ 0 = номера нет (все, кто не модератор). Колонка НОВАЯ в СУЩЕСТВУЮЩЕЙ таблице →
     #идемпотентный ALTER в `db._ensure_user_mod_number_column`, иначе на бою её не будет
     #и никто об этом не скажет.
-    mod_number = Column(Integer, default=0, index=True)
-    updated_at = Column(String, default="", index=True)
-    deleted = Column(Boolean, default=False)
+    mod_number: Mapped[int] = mapped_column(Integer, default=0, index=True, nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
 
 
 class Group(Base):
     __tablename__ = "groups"
-    id = Column(String, primary_key=True)
-    name = Column(String, index=True, default="")
-    subjects = Column(JSON, default=list)
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    name: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    subjects: Mapped[Any] = mapped_column(JSON, default=list, nullable=True)
     #Специальность (код классификатора СПО, «09.02.07») и год поступления —
     #NULLABLE: заполняются импортом учебного плана ВСГУТУ (parsers/esstu_parser.py,
     #POST /web/admin/groups/import-esstu), у групп без импорта остаются пустыми.
@@ -83,8 +84,8 @@ class Group(Base):
     #семестр группы можно было пересчитать ПОЗЖЕ, в любой момент — по мере того как
     #идёт время, group.enrollment_year не меняется, а «текущий курс» так и остаётся
     #производным от него (см. study_hours.course_and_semester), а не хранимым числом.
-    specialty_code = Column(String, nullable=True)
-    enrollment_year = Column(Integer, nullable=True)
+    specialty_code: Mapped[str | None] = mapped_column(String, nullable=True)
+    enrollment_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     #Категория расписания портала (schedule/parser.py::CATEGORIES — "college"/
     #"bakalavriat"/"zo1"/"zo2"), НЕ путать со specialty_code выше (тот — код СПО с
     #ДРУГОГО сайта, esstu.ru/uportal, к порталу расписания отношения не имеет).
@@ -92,23 +93,23 @@ class Group(Base):
     #категория с реальными аккаунтами/журналом/оценками; остальные заводятся вручную
     #или импортом имени с портала — см. POST /web/admin/groups/import-schedule-category
     #— просто как каталожные записи для просмотра расписания и группировки студентов).
-    category = Column(String, nullable=True)
+    category: Mapped[str | None] = mapped_column(String, nullable=True)
     #━━ АРХИВ ГРУППЫ (новый учебный год, 03.09.2026) ━━
     #Выпустилась или расформирована — но УДАЛЯТЬ нельзя: за ней живые студенты, оценки и
     #история занятий. `archived` убирает её из рабочих списков, оставляя всё содержимое
     #доступным для просмотра. Это НЕ `deleted`: удаление скрывает данные, архив их
     #показывает.
-    archived = Column(Boolean, default=False)
-    archived_at = Column(String, default="")           #серверная метка, как везде
-    archived_reason = Column(String, default="")       #«не перешла на 4 курс» и т. п.
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
+    archived_at: Mapped[str] = mapped_column(String, default="", nullable=True)           #серверная метка, как везде
+    archived_reason: Mapped[str] = mapped_column(String, default="", nullable=True)       #«не перешла на 4 курс» и т. п.
     #Последний ЗАСВИДЕТЕЛЬСТВОВАННЫЙ курс и учебный год, в котором его видели. По этой
     #паре и вычисляется «новый год начался, а группа не перешла»: без неё сравнивать
     #не с чем — курс приходит с портала и своей истории не имеет.
     #⚠️ Заполняется на переводе периода и при явном пересчёте админом, а НЕ при чтении:
     #список кандидатов обязан быть повторяемым, иначе первый же его показ стирал бы
     #основание, по которому группа в него попала.
-    last_course = Column(Integer, nullable=True)
-    last_course_year = Column(String, default="")
+    last_course: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_course_year: Mapped[str] = mapped_column(String, default="", nullable=True)
     #━━ ПЕРЕВОД НА НОВЫЙ КУРС (05.09.2026) ━━
     #Учебный период, начиная с которого назначения преподавателей у ЭТОЙ группы обязаны
     #быть ЯВНЫМИ («2026/2027·1»). Пусто — группу не переводили.
@@ -121,60 +122,60 @@ class Group(Base):
     #преподаватели разом ушли бы во вторую ветку фолбэка — «все группы, где числится мой
     #предмет», то есть весь колледж. Метка выключает мост ровно у той группы, по которой
     #администратор уже принял решение.
-    assignments_reset_term = Column(String, default="")
-    updated_at = Column(String, default="", index=True)
-    deleted = Column(Boolean, default=False)
+    assignments_reset_term: Mapped[str] = mapped_column(String, default="", nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
 
 
 class Subject(Base):
     __tablename__ = "subjects"
-    id = Column(String, primary_key=True)
-    name = Column(String, index=True, default="")
-    updated_at = Column(String, default="", index=True)
-    deleted = Column(Boolean, default=False)
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    name: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
 
 
 class Lesson(Base):
     __tablename__ = "lessons"
-    id = Column(String, primary_key=True)              #uuid (как в десктопе)
-    group_name = Column(String, index=True, default="")
-    subject = Column(String, index=True, default="")
-    type = Column(String, default="")
-    number = Column(Integer, default=0)
-    topic = Column(String, default="")
-    date = Column(String, default="")
-    retake_date = Column(String, default="")
-    hour = Column(Integer, default=0)
+    id: Mapped[str] = mapped_column(String, primary_key=True)              #uuid (как в десктопе)
+    group_name: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    subject: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    type: Mapped[str] = mapped_column(String, default="", nullable=True)
+    number: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    topic: Mapped[str] = mapped_column(String, default="", nullable=True)
+    date: Mapped[str] = mapped_column(String, default="", nullable=True)
+    retake_date: Mapped[str] = mapped_column(String, default="", nullable=True)
+    hour: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
     #Измерение УЧЕБНОГО ПЕРИОДА (фундамент долгосрочного журнала): год «2025/2026» и
     #семестр (1..8). Оценки наследуют период от занятия (ключ оценки не трогаем). Новые
     #занятия штампуются ТЕКУЩИМ термином из config; старые бэкфилл-ятся при миграции.
-    year = Column(String, index=True, default="")
-    semester = Column(Integer, index=True, default=0)
-    extra = Column(JSON, default=dict)                 #retake_date_2..5 и пр.
+    year: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    semester: Mapped[int] = mapped_column(Integer, index=True, default=0, nullable=True)
+    extra: Mapped[Any] = mapped_column(JSON, default=dict, nullable=True)                 #retake_date_2..5 и пр.
     #Раздельное обучение (§ролей, 3.6.1): 0 — обычное занятие (предмет не разделён, ИЛИ
     #«Совместно» — занятие сразу для обеих подгрупп), 1/2 — только для этой подгруппы.
     #Нумерация («Практика №N») считается ОТДЕЛЬНО в пределах каждого значения — иначе
     #у двух преподавателей одной группы независимые «Практика №1» слились бы в одну
     #серию и сбивали счёт друг другу (см. webdata.next_lesson_number).
-    subgroup = Column(Integer, default=0)
-    updated_at = Column(String, default="", index=True)
-    deleted = Column(Boolean, default=False)
+    subgroup: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
 
 
 class Grade(Base):
     __tablename__ = "grades"
-    id = Column(String, primary_key=True)              #f|n|lesson_id
-    student_f = Column(String, index=True, default="")
-    student_n = Column(String, index=True, default="")
-    lesson_id = Column(String, index=True, default="")
-    grade = Column(String, default="")
-    device = Column(String, default="")                #имя ПК — для конфликтов
-    updated_at = Column(String, default="", index=True)
-    deleted = Column(Boolean, default=False)
+    id: Mapped[str] = mapped_column(String, primary_key=True)              #f|n|lesson_id
+    student_f: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    student_n: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    lesson_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    grade: Mapped[str] = mapped_column(String, default="", nullable=True)
+    device: Mapped[str] = mapped_column(String, default="", nullable=True)                #имя ПК — для конфликтов
+    updated_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
     #Неизменяемая привязка к студенту (users.id). ЭТАП 1 миграции с ФИО-ключей: поле
     #ДОБАВОЧНОЕ, первичный ключ пока прежний (f|n|lesson_id). Пусто допустимо — старые
     #строки и клиенты, которые о поле не знают. Смысл: ФИО меняется, id нет.
-    student_id = Column(String, index=True, default="")
+    student_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
 
 
 class TermGrade(Base):
@@ -183,20 +184,20 @@ class TermGrade(Base):
     строятся ведомости. Входит в SYNC_MODELS: десктоп ведёт аттестацию/ведомости
     наравне с вебом, данные общие (десктопная таблица term_grades ↔ эта)."""
     __tablename__ = "term_grades"
-    id = Column(String, primary_key=True)              #f|n|subject|year|semester
-    student_f = Column(String, index=True, default="")
-    student_n = Column(String, index=True, default="")
-    subject = Column(String, index=True, default="")
-    year = Column(String, index=True, default="")
-    semester = Column(Integer, index=True, default=0)
-    grade = Column(String, default="")                 #5/4/3/2 | Зачтено/Не зачтено
-    form = Column(String, default="")                  #зачёт | экзамен | диффзачёт
-    updated_at = Column(String, default="", index=True)
-    deleted = Column(Boolean, default=False)
+    id: Mapped[str] = mapped_column(String, primary_key=True)              #f|n|subject|year|semester
+    student_f: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    student_n: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    subject: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    year: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    semester: Mapped[int] = mapped_column(Integer, index=True, default=0, nullable=True)
+    grade: Mapped[str] = mapped_column(String, default="", nullable=True)                 #5/4/3/2 | Зачтено/Не зачтено
+    form: Mapped[str] = mapped_column(String, default="", nullable=True)                  #зачёт | экзамен | диффзачёт
+    updated_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
     #Неизменяемая привязка к студенту (users.id). ЭТАП 1 миграции с ФИО-ключей: поле
     #ДОБАВОЧНОЕ, первичный ключ пока прежний (f|n|subject|year|semester). Пусто допустимо — старые
     #строки и клиенты, которые о поле не знают. Смысл: ФИО меняется, id нет.
-    student_id = Column(String, index=True, default="")
+    student_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
 
 
 class ParentLink(Base):
@@ -215,15 +216,15 @@ class ParentLink(Base):
     НЕ входит в SYNC_MODELS: кабинет родителя — онлайн-раздел (на десктопе он открывается
     тем же веб-представлением, что мессенджер), и десктопу эта таблица не нужна."""
     __tablename__ = "parent_links"
-    id = Column(String, primary_key=True)              #plink:{parent_id}|{student_id}
-    parent_id = Column(String, index=True, default="")
-    student_id = Column(String, index=True, default="")
+    id: Mapped[str] = mapped_column(String, primary_key=True)              #plink:{parent_id}|{student_id}
+    parent_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    student_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
     #pending — ждёт согласия студента; active — согласие дано; revoked — отозвано/отклонено.
     #Отозванную связь НЕ удаляем: должно остаться видно, что доступ был и когда его сняли.
-    status = Column(String, index=True, default="pending")
-    created_at = Column(String, default="")
-    created_by = Column(String, default="")            #логин сотрудника (для разбора)
-    decided_at = Column(String, default="")            #когда студент подтвердил/отклонил
+    status: Mapped[str] = mapped_column(String, index=True, default="pending", nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    created_by: Mapped[str] = mapped_column(String, default="", nullable=True)            #логин сотрудника (для разбора)
+    decided_at: Mapped[str] = mapped_column(String, default="", nullable=True)            #когда студент подтвердил/отклонил
 
 
 def parent_link_id(parent_id: str, student_id: str) -> str:
@@ -332,10 +333,10 @@ def set_user_password(row: "User", plain: str) -> None:
 class ConfigKV(Base):
     """Глобальные настройки (ключ → JSON): API-ключи, методика оценок и т.п."""
     __tablename__ = "config"
-    key = Column(String, primary_key=True)
-    value = Column(JSON)
-    updated_at = Column(String, default="", index=True)
-    deleted = Column(Boolean, default=False)
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    value: Mapped[Any] = mapped_column(JSON, nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
 
 
 class ApprovedDevice(Base):
@@ -349,11 +350,11 @@ class ApprovedDevice(Base):
     Намеренно НЕ входит в SYNC_MODELS: это серверная деталь доступа, клиентам её
     синхронизировать незачем."""
     __tablename__ = "approved_devices"
-    device_id = Column(String, primary_key=True)       #uuid с клиента (X-Device-Id)
-    ip = Column(String, default="")                    #IP на момент одобрения
-    hostname = Column(String, default="")              #имя ПК (для опознания админом)
-    approved_at = Column(String, default="")           #ISO-метка одобрения (UTC)
-    approved_by = Column(String, default="")           #логин админа, одобрившего
+    device_id: Mapped[str] = mapped_column(String, primary_key=True)       #uuid с клиента (X-Device-Id)
+    ip: Mapped[str] = mapped_column(String, default="", nullable=True)                    #IP на момент одобрения
+    hostname: Mapped[str] = mapped_column(String, default="", nullable=True)              #имя ПК (для опознания админом)
+    approved_at: Mapped[str] = mapped_column(String, default="", nullable=True)           #ISO-метка одобрения (UTC)
+    approved_by: Mapped[str] = mapped_column(String, default="", nullable=True)           #логин админа, одобрившего
 
 
 class AuthSession(Base):
@@ -370,37 +371,37 @@ class AuthSession(Base):
 
     Серверная деталь доступа — НЕ входит в SYNC_MODELS (клиентам синхронизировать незачем)."""
     __tablename__ = "auth_sessions"
-    jti = Column(String, primary_key=True)             #уникальный id токена (из payload)
-    login = Column(String, index=True, default="")
-    role = Column(String, default="")
-    kind = Column(String, default="access")            #access | refresh
+    jti: Mapped[str] = mapped_column(String, primary_key=True)             #уникальный id токена (из payload)
+    login: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    role: Mapped[str] = mapped_column(String, default="", nullable=True)
+    kind: Mapped[str] = mapped_column(String, default="access", nullable=True)            #access | refresh
     #Каким клиентом выдана сессия: 'android' | 'web' | '' (десктоп). Определяет
     #АБСОЛЮТНЫЙ ПОТОЛОК сессии: телефон личный и под блокировкой экрана, поэтому у него
     #неделя, а у сайта и десктопа — прежние 5 часов (общий ПК колледжа за спиной у
     #человека остаётся открытым). Хранится ИМЕННО ЗДЕСЬ, а не читается из заголовка при
     #каждом refresh: иначе браузер, приславший X-Client: android, растянул бы уже
     #выданную веб-сессию до недели — заголовок стал бы способом обойти потолок.
-    client = Column(String, default="")
-    device_id = Column(String, default="")             #X-Device-Id, с которого выдан
-    ip = Column(String, default="")
-    issued_at = Column(String, default="")             #ISO UTC
-    expires_at = Column(Integer, default=0, index=True)  #unix ts (быстрый фильтр/чистка)
-    revoked = Column(Boolean, default=False)
-    pair_jti = Column(String, default="")              #связанный токен (access↔refresh)
+    client: Mapped[str] = mapped_column(String, default="", nullable=True)
+    device_id: Mapped[str] = mapped_column(String, default="", nullable=True)             #X-Device-Id, с которого выдан
+    ip: Mapped[str] = mapped_column(String, default="", nullable=True)
+    issued_at: Mapped[str] = mapped_column(String, default="", nullable=True)             #ISO UTC
+    expires_at: Mapped[int] = mapped_column(Integer, default=0, index=True, nullable=True)  #unix ts (быстрый фильтр/чистка)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
+    pair_jti: Mapped[str] = mapped_column(String, default="", nullable=True)              #связанный токен (access↔refresh)
     #── 4.0: раздел «Сессии» у самого человека ──
     #⚠️ Три колонки НОВЫЕ в СУЩЕСТВУЮЩЕЙ таблице → идемпотентный ALTER
     #(`db._ensure_auth_session_device_columns`), иначе на бою их не будет и вход упадёт
     #на первой же записи сессии.
-    user_agent = Column(String, default="")            #браузер/программа при выдаче
+    user_agent: Mapped[str] = mapped_column(String, default="", nullable=True)            #браузер/программа при выдаче
     #Приложение и выпуск из X-Gb-App: «apk 4.1.5» (client_app.label); пусто — сборка
     #до 4.1.5 не называлась. Колонку досоздаёт тот же ALTER, что и user_agent.
-    app_version = Column(String, default="")
+    app_version: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Последний запрос по этой сессии. Пишется НЕ на каждый запрос, а не чаще раза в
     #несколько минут (`sessions.touch`): узкое место SQLite — запись.
-    last_seen_at = Column(String, default="")
+    last_seen_at: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Сессия выдана доверенному устройству (`TrustedDevice.id`) — у неё нет потолка по
     #возрасту, пока устройство доверенное. Пусто — обычная сессия.
-    trusted_device_id = Column(String, default="")
+    trusted_device_id: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class RegistrationRequest(Base):
@@ -409,14 +410,14 @@ class RegistrationRequest(Base):
     студента и шлёт креды на почту. Серверная деталь доступа — НЕ входит в SYNC_MODELS
     (заявки клиентам синхронизировать незачем)."""
     __tablename__ = "registration_requests"
-    id = Column(String, primary_key=True)              #uuid
-    full_name = Column(String, default="")
-    group_name = Column(String, default="")            #РАЗРЕШЁННАЯ группа (после resolve)
-    phone = Column(String, default="")
-    email = Column(String, index=True, default="")     #станет логином
-    status = Column(String, default="pending")         #pending | approved | rejected
-    created_at = Column(String, default="")
-    note = Column(String, default="")                  #причина отклонения и т.п.
+    id: Mapped[str] = mapped_column(String, primary_key=True)              #uuid
+    full_name: Mapped[str] = mapped_column(String, default="", nullable=True)
+    group_name: Mapped[str] = mapped_column(String, default="", nullable=True)            #РАЗРЕШЁННАЯ группа (после resolve)
+    phone: Mapped[str] = mapped_column(String, default="", nullable=True)
+    email: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)     #станет логином
+    status: Mapped[str] = mapped_column(String, default="pending", nullable=True)         #pending | approved | rejected
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    note: Mapped[str] = mapped_column(String, default="", nullable=True)                  #причина отклонения и т.п.
 
 
 class StudentInvite(Base):
@@ -441,15 +442,15 @@ class StudentInvite(Base):
     ⚠️ НЕ в SYNC_MODELS: это серверная деталь доступа, как RegistrationRequest.
     """
     __tablename__ = "student_invites"
-    id = Column(String, primary_key=True)              #сам токен из ссылки
-    group_name = Column(String, index=True, default="")
-    created_by = Column(String, default="")            #users.id выдавшего
-    created_at = Column(String, default="")
-    expires_at = Column(String, default="")            #ISO; пусто = бессрочно (не выдаём)
-    max_uses = Column(Integer, default=0)              #0 = без ограничения по числу
-    uses = Column(Integer, default=0)
-    revoked = Column(Boolean, default=False)
-    note = Column(String, default="")                  #подпись выдавшего («1 курс, сентябрь»)
+    id: Mapped[str] = mapped_column(String, primary_key=True)              #сам токен из ссылки
+    group_name: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    created_by: Mapped[str] = mapped_column(String, default="", nullable=True)            #users.id выдавшего
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    expires_at: Mapped[str] = mapped_column(String, default="", nullable=True)            #ISO; пусто = бессрочно (не выдаём)
+    max_uses: Mapped[int] = mapped_column(Integer, default=0, nullable=True)              #0 = без ограничения по числу
+    uses: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
+    note: Mapped[str] = mapped_column(String, default="", nullable=True)                  #подпись выдавшего («1 курс, сентябрь»)
 
 
 class PasswordReset(Base):
@@ -476,12 +477,12 @@ class PasswordReset(Base):
 
     Серверная деталь доступа — НЕ входит в SYNC_MODELS."""
     __tablename__ = "password_resets"
-    token = Column(String, primary_key=True)           #секрет из письма (secrets.token_urlsafe)
-    login = Column(String, index=True, default="")     #кому меняем пароль
-    created_at = Column(String, default="", index=True)
-    expires_at = Column(String, default="")            #ISO UTC — после этого не годится
-    used_at = Column(String, default="")               #когда воспользовались ("" — ещё нет)
-    ip = Column(String, default="")                    #откуда запросили (для разбора)
+    token: Mapped[str] = mapped_column(String, primary_key=True)           #секрет из письма (secrets.token_urlsafe)
+    login: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)     #кому меняем пароль
+    created_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    expires_at: Mapped[str] = mapped_column(String, default="", nullable=True)            #ISO UTC — после этого не годится
+    used_at: Mapped[str] = mapped_column(String, default="", nullable=True)               #когда воспользовались ("" — ещё нет)
+    ip: Mapped[str] = mapped_column(String, default="", nullable=True)                    #откуда запросили (для разбора)
 
 
 class AuditEvent(Base):
@@ -493,17 +494,17 @@ class AuditEvent(Base):
     разбора инцидентов и как доказательная база при проверке. Записи НЕ редактируются
     и НЕ удаляются приложением. Серверная деталь — НЕ входит в SYNC_MODELS."""
     __tablename__ = "audit_events"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    created_ts = Column(Integer, default=0, index=True)   #unix ts — быстрый фильтр/сортировка
-    ts = Column(String, default="")                       #ISO UTC — человекочитаемо
-    actor = Column(String, index=True, default="")        #логин инициатора ("" = аноним/система)
-    role = Column(String, default="")
-    ip = Column(String, default="")
-    device = Column(String, default="")                   #X-Device-Id (усечённо)
-    action = Column(String, index=True, default="")       #короткий код: login.ok, grade.set…
-    target = Column(String, default="")                   #на кого/что подействовали
-    detail = Column(String, default="")                   #доп.контекст (без «сырых» ПДн)
-    level = Column(String, default="info")                #info | warn | error
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_ts: Mapped[int] = mapped_column(Integer, default=0, index=True, nullable=True)   #unix ts — быстрый фильтр/сортировка
+    ts: Mapped[str] = mapped_column(String, default="", nullable=True)                       #ISO UTC — человекочитаемо
+    actor: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)        #логин инициатора ("" = аноним/система)
+    role: Mapped[str] = mapped_column(String, default="", nullable=True)
+    ip: Mapped[str] = mapped_column(String, default="", nullable=True)
+    device: Mapped[str] = mapped_column(String, default="", nullable=True)                   #X-Device-Id (усечённо)
+    action: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)       #короткий код: login.ok, grade.set…
+    target: Mapped[str] = mapped_column(String, default="", nullable=True)                   #на кого/что подействовали
+    detail: Mapped[str] = mapped_column(String, default="", nullable=True)                   #доп.контекст (без «сырых» ПДн)
+    level: Mapped[str] = mapped_column(String, default="info", nullable=True)                #info | warn | error
 
     #🔒 ЦЕПОЧКА ЦЕЛОСТНОСТИ (01.09.2026, ASVS V16.4.2).
     #Приложение журнал не правит и не удаляет — но у того, кто получил доступ К БАЗЕ
@@ -514,8 +515,8 @@ class AuditEvent(Base):
     #перестановка перестают сходиться при пересчёте (см. `audit.verify_chain`).
     #⚠️ Цепочка ловит НЕЗАМЕТНУЮ подмену, но не мешает переписать журнал ЦЕЛИКОМ — для
     #этого нужна контрольная точка вне машины (`audit.checkpoint`), и это отдельный шаг.
-    prev_hash = Column(String, default="")                #entry_hash предыдущей записи
-    entry_hash = Column(String, default="")               #sha256 полей этой записи + prev_hash
+    prev_hash: Mapped[str] = mapped_column(String, default="", nullable=True)                #entry_hash предыдущей записи
+    entry_hash: Mapped[str] = mapped_column(String, default="", nullable=True)               #sha256 полей этой записи + prev_hash
 
 
 class HoneypotHit(Base):
@@ -532,30 +533,30 @@ class HoneypotHit(Base):
     Серверная деталь — НЕ входит в SYNC_MODELS: на десктоп следы атак не нужны, раздел
     «Приманки» в программе пересылается на бой."""
     __tablename__ = "honeypot_hits"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    created_ts = Column(Integer, default=0, index=True)   #unix ts — срок хранения и период
-    ts = Column(String, default="")                       #ISO UTC — человекочитаемо
-    kind = Column(String, default="path")                 #path | honeytoken
-    ip = Column(String, index=True, default="")           #СЫРОЙ адрес — потому и срок
-    fingerprint = Column(String, index=True, default="")  #h:… — тот же, что в audit_events
-    client_fp = Column(String, default="")                #c:… — отпечаток инструмента
-    method = Column(String, default="")
-    path = Column(String, default="")
-    query = Column(String, default="")
-    host = Column(String, default="")                     #IP вместо домена = массовый обход
-    user_agent = Column(String, default="")
-    tool = Column(String, default="")                     #curl, sqlmap, браузер Chrome…
-    tool_kind = Column(String, default="")                #scanner|script|bot|browser|empty|other
-    browser = Column(String, default="")
-    os_name = Column(String, default="")
-    automated = Column(String, default="")                #причины «это не человек», через «; »
-    country = Column(String, default="")                  #ISO-код по локальной базе ipgeo
-    asn = Column(Integer, default=0)
-    as_name = Column(String, default="")                  #провайдер / облако
-    headers = Column(String, default="")                  #JSON безопасных заголовков
-    login = Column(String, default="")                    #только для honeytoken
-    banned = Column(Boolean, default=False)
-    trusted = Column(Boolean, default=False)              #белый список: записан, но не забанен
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_ts: Mapped[int] = mapped_column(Integer, default=0, index=True, nullable=True)   #unix ts — срок хранения и период
+    ts: Mapped[str] = mapped_column(String, default="", nullable=True)                       #ISO UTC — человекочитаемо
+    kind: Mapped[str] = mapped_column(String, default="path", nullable=True)                 #path | honeytoken
+    ip: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)           #СЫРОЙ адрес — потому и срок
+    fingerprint: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)  #h:… — тот же, что в audit_events
+    client_fp: Mapped[str] = mapped_column(String, default="", nullable=True)                #c:… — отпечаток инструмента
+    method: Mapped[str] = mapped_column(String, default="", nullable=True)
+    path: Mapped[str] = mapped_column(String, default="", nullable=True)
+    query: Mapped[str] = mapped_column(String, default="", nullable=True)
+    host: Mapped[str] = mapped_column(String, default="", nullable=True)                     #IP вместо домена = массовый обход
+    user_agent: Mapped[str] = mapped_column(String, default="", nullable=True)
+    tool: Mapped[str] = mapped_column(String, default="", nullable=True)                     #curl, sqlmap, браузер Chrome…
+    tool_kind: Mapped[str] = mapped_column(String, default="", nullable=True)                #scanner|script|bot|browser|empty|other
+    browser: Mapped[str] = mapped_column(String, default="", nullable=True)
+    os_name: Mapped[str] = mapped_column(String, default="", nullable=True)
+    automated: Mapped[str] = mapped_column(String, default="", nullable=True)                #причины «это не человек», через «; »
+    country: Mapped[str] = mapped_column(String, default="", nullable=True)                  #ISO-код по локальной базе ipgeo
+    asn: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    as_name: Mapped[str] = mapped_column(String, default="", nullable=True)                  #провайдер / облако
+    headers: Mapped[str] = mapped_column(String, default="", nullable=True)                  #JSON безопасных заголовков
+    login: Mapped[str] = mapped_column(String, default="", nullable=True)                    #только для honeytoken
+    banned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
+    trusted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)              #белый список: записан, но не забанен
 
 
 class WebAuthnCredential(Base):
@@ -565,14 +566,14 @@ class WebAuthnCredential(Base):
     растёт при каждом использовании — защита от клонирования ключа. Серверная деталь
     доступа — НЕ входит в SYNC_MODELS."""
     __tablename__ = "webauthn_credentials"
-    credential_id = Column(String, primary_key=True)   #base64url id ключа (от аутентификатора)
-    login = Column(String, index=True, default="")     #чей ключ
-    public_key = Column(String, default="")            #base64url COSE-публичный ключ
-    sign_count = Column(Integer, default=0)            #счётчик подписей (анти-клон)
-    transports = Column(String, default="")            #csv: internal,hybrid,usb…
-    device_name = Column(String, default="")           #как показать пользователю
-    created_at = Column(String, default="")
-    last_used = Column(String, default="")
+    credential_id: Mapped[str] = mapped_column(String, primary_key=True)   #base64url id ключа (от аутентификатора)
+    login: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)     #чей ключ
+    public_key: Mapped[str] = mapped_column(String, default="", nullable=True)            #base64url COSE-публичный ключ
+    sign_count: Mapped[int] = mapped_column(Integer, default=0, nullable=True)            #счётчик подписей (анти-клон)
+    transports: Mapped[str] = mapped_column(String, default="", nullable=True)            #csv: internal,hybrid,usb…
+    device_name: Mapped[str] = mapped_column(String, default="", nullable=True)           #как показать пользователю
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    last_used: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class ScheduleOverride(Base):
@@ -588,23 +589,23 @@ class ScheduleOverride(Base):
     __tablename__ = "schedule_overrides"
     #Строковый детерминированный id `sovr:{group}|{week}|{day}|{pair}` — как у остальных
     #синкуемых сущностей (grp:/subj:/...). Автоинкремент-int столкнулся бы между ПК.
-    id = Column(String, primary_key=True)
-    group_name = Column(String, index=True, default="")
-    week = Column(Integer, default=1)          #1 (I неделя) / 2 (II неделя)
-    day = Column(String, default="")           #короткое имя: Пнд Втр Срд Чтв Птн Сбт
-    pair_no = Column(Integer, default=0)        #номер пары в дне
-    action = Column(String, default="set")      #set | remove
-    subject = Column(String, default="")
-    time = Column(String, default="")
-    room = Column(String, default="")
-    teacher = Column(String, default="")
-    kind = Column(String, default="")           #Лекция/Практика и т.п.
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    group_name: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    week: Mapped[int] = mapped_column(Integer, default=1, nullable=True)          #1 (I неделя) / 2 (II неделя)
+    day: Mapped[str] = mapped_column(String, default="", nullable=True)           #короткое имя: Пнд Втр Срд Чтв Птн Сбт
+    pair_no: Mapped[int] = mapped_column(Integer, default=0, nullable=True)        #номер пары в дне
+    action: Mapped[str] = mapped_column(String, default="set", nullable=True)      #set | remove
+    subject: Mapped[str] = mapped_column(String, default="", nullable=True)
+    time: Mapped[str] = mapped_column(String, default="", nullable=True)
+    room: Mapped[str] = mapped_column(String, default="", nullable=True)
+    teacher: Mapped[str] = mapped_column(String, default="", nullable=True)
+    kind: Mapped[str] = mapped_column(String, default="", nullable=True)           #Лекция/Практика и т.п.
     #Подгруппа: 0 — пара для всей группы («Совместно»), 1/2 — только для своей половины.
     #Ровно та же нумерация, что у `Lesson.subgroup` в журнале, — вторая система координат
     #для одного и того же понятия разъехалась бы с первой.
-    subgroup = Column(Integer, default=0)
-    updated_at = Column(String, default="")
-    deleted = Column(Boolean, default=False)
+    subgroup: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
 
 
 def schedule_override_id(group: str, week, day: str, pair_no, subgroup=0) -> str:
@@ -640,36 +641,36 @@ class SubjectHours(Base):
     года и семестра, то есть одной строкой на группу не описываются. Плюс урок таблицы
     `muted_users` — `_row_to_dict` синка отдал бы десктопу неизвестную ему колонку."""
     __tablename__ = "subject_hours"
-    id = Column(String, primary_key=True)      #hrs:{группа}|{предмет}|{год}|{семестр}
-    group_name = Column(String, index=True, default="")
-    subject = Column(String, index=True, default="")
-    year = Column(String, index=True, default="")
-    semester = Column(Integer, index=True, default=0)
-    hours_total = Column(Integer, default=0)   #сколько часов запланировано на семестр
+    id: Mapped[str] = mapped_column(String, primary_key=True)      #hrs:{группа}|{предмет}|{год}|{семестр}
+    group_name: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    subject: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    year: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    semester: Mapped[int] = mapped_column(Integer, index=True, default=0, nullable=True)
+    hours_total: Mapped[int] = mapped_column(Integer, default=0, nullable=True)   #сколько часов запланировано на семестр
     #Назначение препода на эту пару (группа,предмет) — та же строка, что и часы, потому
     #что гранулярность идентична (группа+предмет+год+семестр) и именно здесь уже сидит
     #админ-редактор («Группы» → 🕐), где Влад просил заводить выбор преподавателя. Пусто —
     #«не назначено» (обратная совместимость: старые строки без препода работают как раньше,
     #это ЕДИНСТВЕННЫЙ источник правды «кто ведёт какую группу по какому предмету» —
     #заменяет неиспользуемый User.group_assignments, см. routers/webdata.py::teacher_assignments).
-    teacher_id = Column(String, index=True, default="")
+    teacher_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
     #ЗЕТ (зачётная единица трудоёмкости, ФГОС) предмета на семестр — nullable: NULL значит
     #«администратор не задавал», и интерфейс НЕ показывает строку ЗЕТ вовсе (см.
     #docs/done/PLAN-ZET.md). Задаётся вручную в том же редакторе, что и hours_total — гранулярность
     #та же (группа+предмет+год+семестр), отдельная колонка в существующей таблице проще,
     #чем новая сущность.
-    zet = Column(Float, nullable=True)
+    zet: Mapped[float | None] = mapped_column(Float, nullable=True)
     #Раздельное обучение (§ролей, 3.6.1) — куратор ставит галочку в «Курировании», ПОСЛЕ
     #этого админ вправе занять teacher_id_2 (см. ниже). Флаг живёт на самой строке часов,
     #а не отдельной таблицей: гранулярность та же (группа+предмет+год+семестр).
-    split = Column(Boolean, default=False)
+    split: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
     #Второй преподаватель — подгруппа 2. Пусто при split=True значит «подгруппа 2 тоже за
     #teacher_id» (случай «маленький класс, один препод ведёт обе подгруппы по очереди» —
     #сознательное решение не заводить для этого отдельный переключатель, см. CLAUDE.md).
     #Бессмысленно, если split=False — writer обязан это проверять (см. admin_read.py).
-    teacher_id_2 = Column(String, index=True, default="")
-    updated_at = Column(String, default="", index=True)
-    deleted = Column(Boolean, default=False)
+    teacher_id_2: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
 
 
 def subject_hours_id(group: str, subject: str, year: str, semester) -> str:
@@ -687,15 +688,15 @@ class StudentSubgroup(Base):
     ВХОДИТ в SYNC_MODELS: журнал на десктопе нативный (офлайн), и роспись по подгруппам
     должна быть видна там же, где преподаватель ведёт занятия, без похода в сеть."""
     __tablename__ = "student_subgroups"
-    id = Column(String, primary_key=True)      #sg:{группа}|{предмет}|{год}|{семестр}|{student_id}
-    group_name = Column(String, index=True, default="")
-    subject = Column(String, index=True, default="")
-    year = Column(String, index=True, default="")
-    semester = Column(Integer, index=True, default=0)
-    student_id = Column(String, index=True, default="")
-    subgroup = Column(Integer, default=1)      #1 или 2
-    updated_at = Column(String, default="", index=True)
-    deleted = Column(Boolean, default=False)
+    id: Mapped[str] = mapped_column(String, primary_key=True)      #sg:{группа}|{предмет}|{год}|{семестр}|{student_id}
+    group_name: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    subject: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    year: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    semester: Mapped[int] = mapped_column(Integer, index=True, default=0, nullable=True)
+    student_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    subgroup: Mapped[int] = mapped_column(Integer, default=1, nullable=True)      #1 или 2
+    updated_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
 
 
 def student_subgroup_id(group: str, subject: str, year: str, semester, student_id: str) -> str:
@@ -726,14 +727,14 @@ class ZetThreshold(Base):
     внутри программы уходит в read-only зеркало `local_app.db`, обратного пути на бой у
     Phase B-записей нет, и сохранённый порог потерялся бы молча."""
     __tablename__ = "zet_thresholds"
-    id = Column(String, primary_key=True)      #zth:{группа}|{год}|{семестр}
-    group_name = Column(String, index=True, default="")
-    year = Column(String, index=True, default="")
-    semester = Column(Integer, index=True, default=0)
-    min_zet = Column(Float, default=0.0)
-    updated_at = Column(String, default="", index=True)
-    updated_by = Column(String, default="")    #login администратора/куратора
-    deleted = Column(Boolean, default=False)
+    id: Mapped[str] = mapped_column(String, primary_key=True)      #zth:{группа}|{год}|{семестр}
+    group_name: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    year: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    semester: Mapped[int] = mapped_column(Integer, index=True, default=0, nullable=True)
+    min_zet: Mapped[float] = mapped_column(Float, default=0.0, nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    updated_by: Mapped[str] = mapped_column(String, default="", nullable=True)    #login администратора/куратора
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
 
 
 def zet_threshold_id(group: str, year: str, semester) -> str:
@@ -757,15 +758,15 @@ class ScheduleJointMark(Base):
 
     Ключ — слот + то, что совпало: kind='teacher' → ФИО, kind='room' → аудитория."""
     __tablename__ = "schedule_joint_marks"
-    id = Column(String, primary_key=True)
-    kind = Column(String, default="teacher")    #teacher | room
-    week = Column(Integer, default=1)
-    day = Column(String, default="")
-    pair_no = Column(Integer, default=0)
-    value = Column(String, default="")          #ФИО преподавателя либо номер аудитории
-    note = Column(String, default="")           #зачем помечено (для следующего админа)
-    created_at = Column(String, default="")
-    created_by = Column(String, default="")
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    kind: Mapped[str] = mapped_column(String, default="teacher", nullable=True)    #teacher | room
+    week: Mapped[int] = mapped_column(Integer, default=1, nullable=True)
+    day: Mapped[str] = mapped_column(String, default="", nullable=True)
+    pair_no: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    value: Mapped[str] = mapped_column(String, default="", nullable=True)          #ФИО преподавателя либо номер аудитории
+    note: Mapped[str] = mapped_column(String, default="", nullable=True)           #зачем помечено (для следующего админа)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    created_by: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 def joint_mark_id(kind: str, week, day: str, pair_no, value: str) -> str:
@@ -844,16 +845,16 @@ class PushToken(Base):
     RuStore выдаёт новый токен при переустановке и иногда обновляет его сам, поэтому
     старые записи протухают: чистим их по last_seen (см. prune_stale)."""
     __tablename__ = "push_tokens"
-    token = Column(String, primary_key=True)
-    login = Column(String, index=True, default="")      #кому принадлежит устройство
-    platform = Column(String, default="android")        #задел: ios/huawei
+    token: Mapped[str] = mapped_column(String, primary_key=True)
+    login: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)      #кому принадлежит устройство
+    platform: Mapped[str] = mapped_column(String, default="android", nullable=True)        #задел: ios/huawei
     #Когда токен последний раз подтверждён приложением. RuStore не сообщает об удалении
     #приложения — единственный признак «устройства больше нет» это молчание.
-    last_seen = Column(String, default="", index=True)
-    created_at = Column(String, default="")
+    last_seen: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Провалы доставки подряд. RuStore отвечает ошибкой на мёртвый токен; после нескольких
     #подряд запись убираем, чтобы не долбить сервис впустую.
-    fail_count = Column(Integer, default=0)
+    fail_count: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
 
 
 class NotifyEvent(Base):
@@ -869,16 +870,16 @@ class NotifyEvent(Base):
 
     В SYNC_MODELS НЕ входит: это серверная деталь доставки, десктопу она не нужна."""
     __tablename__ = "notify_events"
-    id = Column(String, primary_key=True)               #uuid, он же уезжает в пуш
-    login = Column(String, index=True, default="")      #владелец: чужому не отдаём
+    id: Mapped[str] = mapped_column(String, primary_key=True)               #uuid, он же уезжает в пуш
+    login: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)      #владелец: чужому не отдаём
     #grade — новая оценка, grade_changed — оценку исправили, schedule_changed — правка
     #расписания ЕГО группы (о чужих группах не уведомляем: это и спам, и лишние сведения).
-    kind = Column(String, default="grade")
+    kind: Mapped[str] = mapped_column(String, default="grade", nullable=True)
     #Куда открыть. Предмет нужен, чтобы попасть сразу на нужную вкладку журнала.
-    subject = Column(String, default="")
-    lesson_id = Column(String, default="")
-    created_at = Column(String, default="", index=True)
-    read_at = Column(String, default="")                #когда открыли (для значка)
+    subject: Mapped[str] = mapped_column(String, default="", nullable=True)
+    lesson_id: Mapped[str] = mapped_column(String, default="", nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    read_at: Mapped[str] = mapped_column(String, default="", nullable=True)                #когда открыли (для значка)
 
     #Текст письма для вкладки «Уведомления». Рендерится на СЕРВЕРЕ в момент создания, а
     #не на клиенте при показе. Причин две. Тон зависит от роли (студенту — дружелюбно,
@@ -886,11 +887,11 @@ class NotifyEvent(Base):
     #формулировках. И главное: история должна оставаться правдивой — правка шаблона не
     #имеет права задним числом переписывать то, что человек уже получил.
     #⚠️ В САМ ПУШ это не уходит (см. шапку rustore_push): тело идёт через посредника.
-    title = Column(String, default="")
-    body = Column(String, default="")
+    title: Mapped[str] = mapped_column(String, default="", nullable=True)
+    body: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Подробности показа: {"old": "3", "new": "5"} у смены оценки, {"group": "К-24"} у
     #расписания. JSON, а не отдельные колонки — набор полей зависит от kind и будет расти.
-    payload = Column(JSON, default=dict)
+    payload: Mapped[Any] = mapped_column(JSON, default=dict, nullable=True)
 
     #КТО отправил и ОДНОЙ ли рассылкой (вкладка «Отправленные» у препода/админа).
     #Письмо лежит строкой на КАЖДОГО получателя, поэтому без метки партии список
@@ -898,8 +899,8 @@ class NotifyEvent(Base):
     #объявления в разные дни слиплись бы в одно. batch_id делает группировку точной,
     #а счётчик получателей — настоящим, а не оценочным.
     #Пусто у автоматических писем (оценка, расписание): у них автора-человека нет.
-    author_login = Column(String, index=True, default="")
-    batch_id = Column(String, index=True, default="")
+    author_login: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    batch_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
 
 
 class DropoutRiskNotice(Base):
@@ -917,11 +918,11 @@ class DropoutRiskNotice(Base):
     В SYNC_MODELS НЕ входит: это серверная деталь доставки (как NotifyEvent), десктопу
     она не нужна — он считает риск сам из своей копии данных."""
     __tablename__ = "dropout_risk_notices"
-    id = Column(String, primary_key=True)          #student_id — одна строка на студента
-    group_name = Column(String, index=True, default="")
-    level = Column(String, default="none")         #код уровня из dropout_risk.LEVELS
-    score = Column(Integer, default=0)
-    updated_at = Column(String, default="", index=True)
+    id: Mapped[str] = mapped_column(String, primary_key=True)          #student_id — одна строка на студента
+    group_name: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    level: Mapped[str] = mapped_column(String, default="none", nullable=True)         #код уровня из dropout_risk.LEVELS
+    score: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
 
 
 # ── Мессенджер (см. docs/done/MESSENGER-PLAN.md) ─────────────────────────────────────────
@@ -935,62 +936,62 @@ class DropoutRiskNotice(Base):
 class Conversation(Base):
     """Беседа: личный чат / группа / канал / чат с модерацией."""
     __tablename__ = "conversations"
-    id = Column(String, primary_key=True)              #conv:{uuid4}; direct — детерминир. ключ пары
-    kind = Column(String, default="direct")            #direct | group | channel | moderation
-    title = Column(String, default="")                 #для групп/каналов (у direct имя = собеседник)
-    about = Column(String, default="")
+    id: Mapped[str] = mapped_column(String, primary_key=True)              #conv:{uuid4}; direct — детерминир. ключ пары
+    kind: Mapped[str] = mapped_column(String, default="direct", nullable=True)            #direct | group | channel | moderation
+    title: Mapped[str] = mapped_column(String, default="", nullable=True)                 #для групп/каналов (у direct имя = собеседник)
+    about: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Аватарка группы/канала (02.09.2026, просьба Влада «в группах всё ещё нельзя ставить
     #аватарки»). У direct её нет и быть не может: там лицо беседы — сам собеседник, и своя
     #картинка поверх его аватарки означала бы, что человек выглядит по-разному у разных
     #собеседников. Хранится ТЕМ ЖЕ форматом, что аватарка профиля (`data:image/…` либо
     #ссылка на CDN Klipy), и проверяется ТОЙ ЖЕ функцией — второй копии правила нет.
     #⚠️ Колонка НОВАЯ в СУЩЕСТВУЮЩЕЙ таблице → идемпотентный ALTER в db.py.
-    avatar = Column(String, default="")
-    owner_id = Column(String, index=True, default="")  #создатель (у direct/moderation пусто)
-    is_public = Column(Boolean, default=False)         #канал виден в каталоге и свободно вступаем
-    created_at = Column(String, default="", index=True)
+    avatar: Mapped[str] = mapped_column(String, default="", nullable=True)
+    owner_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)  #создатель (у direct/moderation пусто)
+    is_public: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)         #канал виден в каталоге и свободно вступаем
+    created_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
     #§D12: автоматические системные каналы («Мои оценки», «Объявления группы», «Расписание»).
     #Их нельзя покинуть/переименовать обычными эндпоинтами — см. routers/messenger.py.
-    is_system = Column(Boolean, default=False)
-    system_kind = Column(String, default="")           #grades | announcements | schedule | ''
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
+    system_kind: Mapped[str] = mapped_column(String, default="", nullable=True)           #grades | announcements | schedule | ''
 
 
 class ConversationParticipant(Base):
     """Участник беседы: роль + состояние прочтения/закрепления у этого пользователя."""
     __tablename__ = "conversation_participants"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    conversation_id = Column(String, index=True, default="")
-    user_id = Column(String, index=True, default="")
-    role = Column(String, default="member")            #owner | admin | writer | member | reader
-    joined_at = Column(String, default="")
-    last_read_at = Column(String, default="")          #ISO последней прочитанной метки (непрочитанное)
-    muted = Column(Boolean, default=False)             #без пушей по этой беседе
-    pinned = Column(Boolean, default=False)            #закреплён ли сам чат в списке у этого юзера
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    user_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    role: Mapped[str] = mapped_column(String, default="member", nullable=True)            #owner | admin | writer | member | reader
+    joined_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    last_read_at: Mapped[str] = mapped_column(String, default="", nullable=True)          #ISO последней прочитанной метки (непрочитанное)
+    muted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)             #без пушей по этой беседе
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)            #закреплён ли сам чат в списке у этого юзера
     #«Удалить переписку У СЕБЯ»: сообщения СТАРШЕ этой метки пользователь больше не видит.
     #Массовый аналог MessageHidden — не плодит по строке на каждое сообщение. У собеседника
     #переписка остаётся (личное состояние, как last_read_at).
-    cleared_at = Column(String, default="")
+    cleared_at: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Граница очистки по НОМЕРУ сообщения. Метка времени для этого не годится: сообщение,
     #пришедшее в ТОТ ЖЕ тик часов, что и очистка, проваливалось бы под условие «строго
     #позже» и исчезало для пользователя НАВСЕГДА (на Windows тик ~16 мс — ловилось
     #плавающим падением теста). id автоинкрементный и от часов не зависит.
     #0 = очистки не было. Старые строки (очищены до этого поля) продолжают жить на
     #cleared_at — оба фильтра применяются вместе, см. routers/messenger.py.
-    cleared_upto_id = Column(Integer, default=0)
+    cleared_upto_id: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
     #Чат убран из списка до первой новой активности (тогда снимаем флаг и он вернётся).
-    hidden = Column(Boolean, default=False)
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
     #Архив: чат убран из основного списка БЕЗ удаления (в отличие от hidden — не возвращается
     #сам новым сообщением, только явной расархивацией). Личное состояние, как pinned/muted.
-    archived = Column(Boolean, default=False)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
     #Роли и права (§ролей): если задана — переопределяет права, вычисленные из билдовой
     #`role`, см. routers/messenger.py::_permissions_for. Билдовая `role` остаётся (нужна
     #direct/channel-логике и порядку сортировки), custom_role_id — надстройка ТОЛЬКО для
     #групп/каналов. NULL = участник живёт на правах по умолчанию для своей билдовой role.
-    custom_role_id = Column(String, index=True, default=None, nullable=True)
+    custom_role_id: Mapped[str | None] = mapped_column(String, index=True, default=None, nullable=True)
     #«/mute» модератора ЦЕЛИ (НЕ путать с `muted` выше — тот «я не хочу пуши от этого
     #чата», личная настройка САМОГО участника). silenced=True — участник не может писать
     #В ЭТУ беседу (см. send_message), независимо от того, что видит сам заглушённый.
-    silenced = Column(Boolean, default=False)
+    silenced: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
 
 
 class ConversationRole(Base):
@@ -1002,11 +1003,11 @@ class ConversationRole(Base):
     ConversationParticipant.role как раньше; эта таблица — только для КАСТОМНЫХ ролей,
     которые создатель/обладатель manage_roles заводит сверху (см. _permissions_for)."""
     __tablename__ = "conversation_roles"
-    id = Column(String, primary_key=True)              #crole:{uuid4}
-    conversation_id = Column(String, index=True, default="")
-    name = Column(String, default="")
-    permissions = Column(JSON, default=list)            #["kick","manage_roles","cmd_mute","cmd_clear"]
-    created_at = Column(String, default="")
+    id: Mapped[str] = mapped_column(String, primary_key=True)              #crole:{uuid4}
+    conversation_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    name: Mapped[str] = mapped_column(String, default="", nullable=True)
+    permissions: Mapped[Any] = mapped_column(JSON, default=list, nullable=True)            #["kick","manage_roles","cmd_mute","cmd_clear"]
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class ConversationIgnore(Base):
@@ -1016,10 +1017,10 @@ class ConversationIgnore(Base):
     как в Discord). Действует и на БУДУЩИЕ сообщения — поэтому не строка на сообщение,
     как MessageHidden (та таблица — для «удалить у себя» уже существующих сообщений)."""
     __tablename__ = "conversation_ignores"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    conversation_id = Column(String, index=True, default="")
-    viewer_id = Column(String, index=True, default="")
-    ignored_user_id = Column(String, index=True, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    viewer_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    ignored_user_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
 
 
 class ConversationInvite(Base):
@@ -1044,30 +1045,30 @@ class ConversationInvite(Base):
     приглашение того же человека просто не создаёт вторую строку.
     """
     __tablename__ = "conversation_invites"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    conversation_id = Column(String, index=True, default="")
-    user_id = Column(String, index=True, default="")     #кого зовут
-    invited_by = Column(String, default="")              #кто позвал (показываем в заявке)
-    created_at = Column(String, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    user_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)     #кого зовут
+    invited_by: Mapped[str] = mapped_column(String, default="", nullable=True)              #кто позвал (показываем в заявке)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class Message(Base):
     """Сообщение. created_at ставит СЕРВЕР (UTC). Порядок/курсор — по автоинкрементному id."""
     __tablename__ = "messages"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    conversation_id = Column(String, index=True, default="")
-    sender_id = Column(String, index=True, default="")
-    body = Column(String, default="")
-    created_at = Column(String, default="", index=True)
-    edited_at = Column(String, default="")
-    deleted_at = Column(String, default="")            #«удалено у всех» (тумбстоун для всех)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    sender_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    body: Mapped[str] = mapped_column(String, default="", nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    edited_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    deleted_at: Mapped[str] = mapped_column(String, default="", nullable=True)            #«удалено у всех» (тумбстоун для всех)
     #⚠️ ИНДЕКС ОБЯЗАТЕЛЕН, и это не «на всякий случай» (09.09.2026, замер).
     #По этому полю считается значок «N ответов» (`_attach_reply_counts`), и делается
     #это при открытии ЛЮБОЙ беседы. Без индекса запрос сканировал таблицу целиком:
     #на 922 500 сообщениях замер дал 139 мс из 143 мс всего ответа — то есть 97 %
     #времени открытия чата уходило на один запрос, а число запросов при этом было
     #маленьким (семь) и потому не вызывало подозрений.
-    reply_to_id = Column(Integer, default=0, index=True)   #ответ на сообщение (0 = нет)
+    reply_to_id: Mapped[int] = mapped_column(Integer, default=0, index=True, nullable=True)   #ответ на сообщение (0 = нет)
     #«Ответить с цитатой» (05.09.2026): ВЫДЕЛЕННЫЙ кусок исходного сообщения, а не всё оно.
     #Пусто — обычный ответ (цитируется первая строка оригинала, как было).
     #
@@ -1080,41 +1081,41 @@ class Message(Base):
     #Без проверки в цитату можно было бы вписать слова, которых собеседник не писал, и
     #выглядели бы они как его собственные — подделка, заметная только тому, кто пойдёт
     #сверять исходное сообщение.
-    reply_quote = Column(String, default="")
+    reply_quote: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Пересылка — снимок источника (оригинал может исчезнуть):
-    fwd_from_sender_id = Column(String, default="")
-    fwd_from_conv_id = Column(String, default="")
-    fwd_from_created_at = Column(String, default="")
-    fwd_sender_name = Column(String, default="")
+    fwd_from_sender_id: Mapped[str] = mapped_column(String, default="", nullable=True)
+    fwd_from_conv_id: Mapped[str] = mapped_column(String, default="", nullable=True)
+    fwd_from_created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    fwd_sender_name: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Закрепление:
-    pinned = Column(Boolean, default=False, index=True)
-    pinned_at = Column(String, default="")
-    pinned_by = Column(String, default="")
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=True)
+    pinned_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    pinned_by: Mapped[str] = mapped_column(String, default="", nullable=True)
     #§D6: тип сообщения. text — обычное, system — служебное (вступил/вышел/закрепил/…).
     #Тело system-сообщения — шаблон "event:arg1:arg2" (см. routers/messenger._system).
-    kind = Column(String, default="text")
+    kind: Mapped[str] = mapped_column(String, default="text", nullable=True)
     #Вложение (см. Attachment). Пусто у обычных сообщений.
-    attachment_id = Column(String, default="", index=True)
+    attachment_id: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
     #§D1: формат тела. markdown — рендерить Markdown-lite, plain — как есть (старые строки).
-    body_format = Column(String, default="markdown")
+    body_format: Mapped[str] = mapped_column(String, default="markdown", nullable=True)
     #§D10: ключ идемпотентности от клиента (UUID). Повторный POST с тем же nonce возвращает
     #уже созданное сообщение — защита от дублей при ретраях/обрыве сети.
-    client_nonce = Column(String, index=True, default="")
+    client_nonce: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
     #§D8: упоминания в тексте — [{"user_id":.., "silent": bool}, ...]. silent=true — пуш
     #НЕ шлём (только бейдж), обычное @Фамилия — шлём как всегда. Разбирается на отправке
     #(см. routers/messenger._parse_mentions), клиент подсвечивает по этому списку.
-    mentions = Column(JSON, default=list)
+    mentions: Mapped[Any] = mapped_column(JSON, default=list, nullable=True)
 
 
 class MessageReaction(Base):
     """§D3: реакция-эмодзи на сообщение. Ключ — (сообщение, пользователь, эмодзи): один
     пользователь может поставить разные эмодзи, но каждую — один раз. НЕ в SYNC_MODELS."""
     __tablename__ = "message_reactions"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    message_id = Column(Integer, index=True, default=0)
-    user_id = Column(String, index=True, default="")
-    emoji = Column(String, default="")
-    created_at = Column(String, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    message_id: Mapped[int] = mapped_column(Integer, index=True, default=0, nullable=True)
+    user_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    emoji: Mapped[str] = mapped_column(String, default="", nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class Reminder(Base):
@@ -1132,14 +1133,14 @@ class Reminder(Base):
 
     НЕ входит в SYNC_MODELS: мессенджер — онлайн-подсистема, десктопу таблица не нужна."""
     __tablename__ = "reminders"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    login = Column(String, index=True, default="")      #чьё напоминание
-    conversation_id = Column(String, default="")        #куда вернуть по клику
-    message_id = Column(Integer, default=0)
-    text = Column(String, default="")                   #снимок текста сообщения
-    remind_at = Column(String, index=True, default="")  #ISO UTC — когда напомнить
-    created_at = Column(String, default="")
-    fired_at = Column(String, default="")               #когда материализовано в событие
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    login: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)      #чьё напоминание
+    conversation_id: Mapped[str] = mapped_column(String, default="", nullable=True)        #куда вернуть по клику
+    message_id: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    text: Mapped[str] = mapped_column(String, default="", nullable=True)                   #снимок текста сообщения
+    remind_at: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)  #ISO UTC — когда напомнить
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    fired_at: Mapped[str] = mapped_column(String, default="", nullable=True)               #когда материализовано в событие
 
 
 class Attachment(Base):
@@ -1163,26 +1164,26 @@ class Attachment(Base):
 
     НЕ входит в SYNC_MODELS: мессенджер — онлайн-подсистема (§5.4)."""
     __tablename__ = "attachments"
-    id = Column(String, primary_key=True)                 #att:<uuid4>
-    conversation_id = Column(String, index=True, default="")
-    uploader_id = Column(String, index=True, default="")
-    name = Column(String, default="")                     #исходное имя, для скачивания
-    size = Column(Integer, default=0)
-    mime = Column(String, default="")
-    storage_key = Column(String, default="")              #путь объекта в хранилище
-    created_at = Column(String, default="")
-    ready = Column(Boolean, default=False)                #загрузка подтверждена клиентом
-    orphan_at = Column(String, default="")                #когда осталось ноль ссылок
+    id: Mapped[str] = mapped_column(String, primary_key=True)                 #att:<uuid4>
+    conversation_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    uploader_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    name: Mapped[str] = mapped_column(String, default="", nullable=True)                     #исходное имя, для скачивания
+    size: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    mime: Mapped[str] = mapped_column(String, default="", nullable=True)
+    storage_key: Mapped[str] = mapped_column(String, default="", nullable=True)              #путь объекта в хранилище
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    ready: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)                #загрузка подтверждена клиентом
+    orphan_at: Mapped[str] = mapped_column(String, default="", nullable=True)                #когда осталось ноль ссылок
 
 
 class MessageEdit(Base):
     """§D11: история редактирования — текст ДО правки. Нужна модерации: автор мог
     исправить сообщение после жалобы, и тикет должен показывать оригинал. НЕ в SYNC_MODELS."""
     __tablename__ = "message_edits"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    message_id = Column(Integer, index=True, default=0)
-    body_before = Column(String, default="")
-    edited_at = Column(String, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    message_id: Mapped[int] = mapped_column(Integer, index=True, default=0, nullable=True)
+    body_before: Mapped[str] = mapped_column(String, default="", nullable=True)
+    edited_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class MessageTemplate(Base):
@@ -1190,11 +1191,11 @@ class MessageTemplate(Base):
     личный набор, вставляется в композер одним кликом. НЕ в SYNC_MODELS (деталь той же
     онлайн-подсистемы мессенджера)."""
     __tablename__ = "message_templates"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    user_id = Column(String, index=True, default="")
-    body = Column(String, default="")
-    position = Column(Integer, default=0)
-    created_at = Column(String, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    body: Mapped[str] = mapped_column(String, default="", nullable=True)
+    position: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class CuratorReport(Base):
@@ -1207,17 +1208,17 @@ class CuratorReport(Base):
     а старые кнопки в списке помечаются как архивные (не удаляются, см. §12 запрос
     «кнопки должны быть вечными»). НЕ в SYNC_MODELS (та же онлайн-подсистема мессенджера)."""
     __tablename__ = "curator_reports"
-    id = Column(String, primary_key=True)          #rpt:{group}|{seq}
-    group_name = Column(String, index=True, default="")
-    seq = Column(Integer, default=0)               #номер по порядку от 1, свой на группу
-    year = Column(String, default="")              #термин НА МОМЕНТ создания отчёта
-    semester = Column(Integer, default=0)
-    cutoff_date = Column(String, default="")       #"ДД.ММ.ГГГГ" — занятия ПОСЛЕ неё не входят
-    conversation_id = Column(String, default="")
-    message_id = Column(Integer, default=0)
-    created_by = Column(String, default="")        #id куратора
-    created_at = Column(String, default="")
-    archived = Column(Boolean, default=False)
+    id: Mapped[str] = mapped_column(String, primary_key=True)          #rpt:{group}|{seq}
+    group_name: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    seq: Mapped[int] = mapped_column(Integer, default=0, nullable=True)               #номер по порядку от 1, свой на группу
+    year: Mapped[str] = mapped_column(String, default="", nullable=True)              #термин НА МОМЕНТ создания отчёта
+    semester: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    cutoff_date: Mapped[str] = mapped_column(String, default="", nullable=True)       #"ДД.ММ.ГГГГ" — занятия ПОСЛЕ неё не входят
+    conversation_id: Mapped[str] = mapped_column(String, default="", nullable=True)
+    message_id: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    created_by: Mapped[str] = mapped_column(String, default="", nullable=True)        #id куратора
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
 
 
 class UserStatus(Base):
@@ -1226,10 +1227,10 @@ class UserStatus(Base):
     поверх неё. custom_text — только у преподавателя (см. routers/messenger.py). НЕ в
     SYNC_MODELS: серверная деталь той же online-подсистемы, что и presence."""
     __tablename__ = "user_statuses"
-    user_id = Column(String, primary_key=True)
-    kind = Column(String, default="")
-    custom_text = Column(String, default="")
-    updated_at = Column(String, default="")
+    user_id: Mapped[str] = mapped_column(String, primary_key=True)
+    kind: Mapped[str] = mapped_column(String, default="", nullable=True)
+    custom_text: Mapped[str] = mapped_column(String, default="", nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class BlockedUser(Base):
@@ -1252,10 +1253,10 @@ class BlockedUser(Base):
     запрет означал бы, что один участник вычёркивает другого из учебной беседы. Для этого
     есть модерация, а для «не хочу видеть» — `ConversationIgnore`."""
     __tablename__ = "blocked_users"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    blocker_id = Column(String, index=True, default="")   #кто заблокировал
-    blocked_id = Column(String, index=True, default="")   #кого заблокировали
-    created_at = Column(String, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    blocker_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)   #кто заблокировал
+    blocked_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)   #кого заблокировали
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class UserReport(Base):
@@ -1273,52 +1274,52 @@ class UserReport(Base):
     человек успевает переписать «о себе», и модератор увидит невинный текст.
     ⚠️ Не в SYNC_MODELS (весь мессенджер и модерация — серверные)."""
     __tablename__ = "user_reports"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    reported_user_id = Column(String, index=True, default="")
-    reporter_id = Column(String, index=True, default="")
-    reason_code = Column(String, default="other")
-    description = Column(String, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    reported_user_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    reporter_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    reason_code: Mapped[str] = mapped_column(String, default="other", nullable=True)
+    description: Mapped[str] = mapped_column(String, default="", nullable=True)
     #На что именно жалуются и как оно выглядело в момент жалобы.
-    field = Column(String, default="profile")          #profile|name|bio|avatar|banner
-    snapshot = Column(String, default="")
-    created_at = Column(String, default="", index=True)
-    status = Column(String, default="open", index=True)   #open|in_review|resolved|dismissed
-    handled_by = Column(String, default="")
-    handled_at = Column(String, default="")
-    resolution_note = Column(String, default="")
+    field: Mapped[str] = mapped_column(String, default="profile", nullable=True)          #profile|name|bio|avatar|banner
+    snapshot: Mapped[str] = mapped_column(String, default="", nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    status: Mapped[str] = mapped_column(String, default="open", index=True, nullable=True)   #open|in_review|resolved|dismissed
+    handled_by: Mapped[str] = mapped_column(String, default="", nullable=True)
+    handled_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    resolution_note: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class MessageHidden(Base):
     """«Удалить у себя»: сообщение скрыто у конкретного пользователя (на других не влияет)."""
     __tablename__ = "message_hidden"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    message_id = Column(Integer, index=True, default=0)
-    user_id = Column(String, index=True, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    message_id: Mapped[int] = mapped_column(Integer, index=True, default=0, nullable=True)
+    user_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
 
 
 class MessageReport(Base):
     """Жалоба на сообщение = ТИКЕТ модерации (см. MESSENGER-PLAN.md §6.7, §10). Хранит СНИМОК
     текста, чтобы контекст жил, даже если сообщение потом удалят. НЕ в SYNC_MODELS."""
     __tablename__ = "message_reports"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    message_id = Column(Integer, index=True, default=0)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    message_id: Mapped[int] = mapped_column(Integer, index=True, default=0, nullable=True)
     #На ЧТО жалоба. Появилось с активностями (PLAN-ACTIVITIES §8.3): преподаватель может
     #пожаловаться админу на отзыв среза понимания, и это НЕ сообщение — `message_id` там
     #хранит id строки activity_feedback. Умолчание "message" оставляет все прежние тикеты
     #ровно тем, чем они были. ⚠️ Колонка в СУЩЕСТВУЮЩУЮ таблицу — нужен идемпотентный
     #ALTER в db.py (`create_all` досоздаёт только целые таблицы), см. §10 CLAUDE.md.
-    target_kind = Column(String, default="message")    #message | activity_feedback
-    conversation_id = Column(String, default="")
-    message_snapshot = Column(String, default="")      #текст на момент жалобы
-    reporter_id = Column(String, index=True, default="")
-    reported_user_id = Column(String, index=True, default="")
-    reason_code = Column(String, default="other")      #spam|harassment|threats|fraud|illegal|flood|other
-    description = Column(String, default="")
-    created_at = Column(String, default="", index=True)
-    status = Column(String, default="open", index=True)  #open | in_review | resolved | dismissed
-    handled_by = Column(String, default="")
-    handled_at = Column(String, default="")
-    resolution_note = Column(String, default="")
+    target_kind: Mapped[str] = mapped_column(String, default="message", nullable=True)    #message | activity_feedback
+    conversation_id: Mapped[str] = mapped_column(String, default="", nullable=True)
+    message_snapshot: Mapped[str] = mapped_column(String, default="", nullable=True)      #текст на момент жалобы
+    reporter_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    reported_user_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    reason_code: Mapped[str] = mapped_column(String, default="other", nullable=True)      #spam|harassment|threats|fraud|illegal|flood|other
+    description: Mapped[str] = mapped_column(String, default="", nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    status: Mapped[str] = mapped_column(String, default="open", index=True, nullable=True)  #open | in_review | resolved | dismissed
+    handled_by: Mapped[str] = mapped_column(String, default="", nullable=True)
+    handled_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    resolution_note: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class SupportTicket(Base):
@@ -1337,26 +1338,26 @@ class SupportTicket(Base):
     склеивалась бы в один бесконечный тикет, и «когда это закрыли» ответить было бы нечем.
     ⚠️ Не в SYNC_MODELS — весь мессенджер и модерация серверные."""
     __tablename__ = "support_tickets"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    conversation_id = Column(String, index=True, default="")
-    user_id = Column(String, index=True, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    user_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
     #Категория из закрытого списка (`moderation.SUPPORT_CATEGORIES`).
-    category = Column(String, default="other")
+    category: Mapped[str] = mapped_column(String, default="other", nullable=True)
     #🔴 СРОЧНОСТЬ. Поднимают её два случая: человек выбрал «другое» (значит наш список
     #его случай не описывает) и человек прямо попросил живого человека. И то и другое
     #означает, что автоответчик больше не помогает, а мешает.
-    urgent = Column(Boolean, default=False, index=True)
-    status = Column(String, default="open", index=True)   #open | in_review | resolved
-    created_at = Column(String, default="", index=True)
+    urgent: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=True)
+    status: Mapped[str] = mapped_column(String, default="open", index=True, nullable=True)   #open | in_review | resolved
+    created_at: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
     #Кто взял в работу. Номер модератора не дублируем: он живёт у пользователя и меняться
     #не должен — вторая копия разошлась бы молча.
-    claimed_by = Column(String, default="")
-    claimed_at = Column(String, default="")
-    resolved_at = Column(String, default="")
-    resolved_by = Column(String, default="")
-    resolution_note = Column(String, default="")
+    claimed_by: Mapped[str] = mapped_column(String, default="", nullable=True)
+    claimed_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    resolved_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    resolved_by: Mapped[str] = mapped_column(String, default="", nullable=True)
+    resolution_note: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Когда человек написал в последний раз — по нему считается «умное» закрытие.
-    last_user_at = Column(String, default="")
+    last_user_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class MutedUser(Base):
@@ -1366,10 +1367,10 @@ class MutedUser(Base):
     целиком онлайновый, а _row_to_dict синка отдал бы неизвестную десктопу колонку. Наличие
     строки = замьючен; снятие мьюта = удаление строки."""
     __tablename__ = "muted_users"
-    user_id = Column(String, primary_key=True)
-    muted_by = Column(String, default="")              #логин того, кто наложил мьют
-    muted_by_role = Column(String, default="")         #admin | moderator — кто именно
-    muted_at = Column(String, default="")
+    user_id: Mapped[str] = mapped_column(String, primary_key=True)
+    muted_by: Mapped[str] = mapped_column(String, default="", nullable=True)              #логин того, кто наложил мьют
+    muted_by_role: Mapped[str] = mapped_column(String, default="", nullable=True)         #admin | moderator — кто именно
+    muted_at: Mapped[str] = mapped_column(String, default="", nullable=True)
     #🔥 СРОК. Пустая строка = бессрочно (прежнее поведение всех уже наложенных мьютов:
     #у существующих строк колонки нет, ALTER даёт им "" — то есть обновление не
     #освобождает молча никого, кого уже наказали). Иначе ISO UTC, и по его наступлении
@@ -1378,8 +1379,8 @@ class MutedUser(Base):
     #что у напоминаний (_fire_due_reminders). Фоновый поток на одноядерном бою — цена
     #заметно выше пользы, а «снять вовремя» и «снять к моменту, когда человек написал»
     #для мьюта неотличимы: узнать о снятии можно только попыткой отправить сообщение.
-    muted_until = Column(String, default="")
-    reason = Column(String, default="")                #видна САМОМУ замьюченному
+    muted_until: Mapped[str] = mapped_column(String, default="", nullable=True)
+    reason: Mapped[str] = mapped_column(String, default="", nullable=True)                #видна САМОМУ замьюченному
 
 
 class UserMFA(Base):
@@ -1401,24 +1402,24 @@ class UserMFA(Base):
     КОЛОНКИ в существующей таблице (см. db.py).
     """
     __tablename__ = "user_mfa"
-    user_id = Column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(String, primary_key=True)
     #Секрет base32. Лежит в базе, которая на бою зашифрована целиком (SQLCipher).
-    secret = Column(String, default="")
+    secret: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Пока не подтверждён кодом — фактор НЕ действует. Иначе человек, начавший
     #настройку и закрывший вкладку, запер бы себя навсегда: секрет в базе есть,
     #а в телефоне его нет.
-    confirmed_at = Column(String, default="")
+    confirmed_at: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Номер последнего использованного шага времени. Защита от повтора: код живёт
     #30 секунд, и подсмотренный через плечо иначе годился бы весь этот срок.
-    last_step = Column(Integer, default=0)
+    last_step: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
     #Коды восстановления — ТОЛЬКО хеши, json-список. Открытый текст здесь был бы
     #вторым паролем, лежащим рядом с первым.
-    recovery_hashes = Column(JSON, default=list)
-    recovery_used = Column(Integer, default=0)
-    created_at = Column(String, default="")
+    recovery_hashes: Mapped[Any] = mapped_column(JSON, default=list, nullable=True)
+    recovery_used: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Кто и когда сбрасывал — для журнала аудита и разбора «почему у меня не просит».
-    reset_by = Column(String, default="")
-    reset_at = Column(String, default="")
+    reset_by: Mapped[str] = mapped_column(String, default="", nullable=True)
+    reset_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class UserIssuedCredential(Base):
@@ -1441,16 +1442,16 @@ class UserIssuedCredential(Base):
     ответы администратору, и склеивать их нельзя.
     """
     __tablename__ = "user_issued_credentials"
-    user_id = Column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(String, primary_key=True)
     #Шифротекст «Кузнечика» (`gost.encrypt`) — тот же механизм, что у телефонов в
     #заявках. Пусто — пароль больше не выданный (сменён человеком).
-    secret = Column(String, default="")
+    secret: Mapped[str] = mapped_column(String, default="", nullable=True)
     #sha256 от `users.password_hash` в момент выдачи. Сам хеш сюда не копируем: второй
     #экземпляр хеша пароля — ещё одно место, откуда его можно унести.
-    hash_digest = Column(String, default="")
-    issued_at = Column(String, default="")
-    issued_by = Column(String, default="")
-    changed_at = Column(String, default="")
+    hash_digest: Mapped[str] = mapped_column(String, default="", nullable=True)
+    issued_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    issued_by: Mapped[str] = mapped_column(String, default="", nullable=True)
+    changed_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class UserContact(Base):
@@ -1469,18 +1470,18 @@ class UserContact(Base):
     неподтверждённую код входа не пошлёшь — он уйдёт тому, кто её вписал.
     """
     __tablename__ = "user_contacts"
-    user_id = Column(String, primary_key=True)
-    self_email = Column(String, default="")
-    self_email_verified_at = Column(String, default="")
-    self_phone = Column(String, default="")
-    admin_email = Column(String, default="")
-    admin_phone = Column(String, default="")
+    user_id: Mapped[str] = mapped_column(String, primary_key=True)
+    self_email: Mapped[str] = mapped_column(String, default="", nullable=True)
+    self_email_verified_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    self_phone: Mapped[str] = mapped_column(String, default="", nullable=True)
+    admin_email: Mapped[str] = mapped_column(String, default="", nullable=True)
+    admin_phone: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Незавершённое подтверждение почты: адрес, HMAC кода и срок. Код в открытом виде
     #не храним — база ходит в резервные копии.
-    pending_email = Column(String, default="")
-    pending_mac = Column(String, default="")
-    pending_expires_at = Column(String, default="")
-    updated_at = Column(String, default="")
+    pending_email: Mapped[str] = mapped_column(String, default="", nullable=True)
+    pending_mac: Mapped[str] = mapped_column(String, default="", nullable=True)
+    pending_expires_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class TrustedDevice(Base):
@@ -1497,16 +1498,16 @@ class TrustedDevice(Base):
     Серверная деталь доступа — НЕ в SYNC_MODELS.
     """
     __tablename__ = "trusted_devices"
-    id = Column(String, primary_key=True)                #случайный публичный id
-    login = Column(String, index=True, default="")
-    token_hash = Column(String, default="")
-    created_at = Column(String, default="")
-    last_login_at = Column(String, default="")
+    id: Mapped[str] = mapped_column(String, primary_key=True)                #случайный публичный id
+    login: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    token_hash: Mapped[str] = mapped_column(String, default="", nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    last_login_at: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Когда человек ВЫШЕЛ с этого устройства. Пусто — сейчас вошёл (или не выходил).
-    logged_out_at = Column(String, default="")
-    revoked = Column(Boolean, default=False)
-    user_agent = Column(String, default="")
-    ip = Column(String, default="")
+    logged_out_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
+    user_agent: Mapped[str] = mapped_column(String, default="", nullable=True)
+    ip: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class UserNote(Base):
@@ -1517,11 +1518,11 @@ class UserNote(Base):
     НЕ в SYNC_MODELS: та же онлайн-подсистема карточки профиля/мессенджера, что и остальное
     в этом файле ниже User/Group — офлайн-десктопу заметка не нужна."""
     __tablename__ = "user_notes"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    author_id = Column(String, index=True, default="")
-    about_user_id = Column(String, index=True, default="")
-    text = Column(String, default="")
-    updated_at = Column(String, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    author_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    about_user_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    text: Mapped[str] = mapped_column(String, default="", nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class Activity(Base):
@@ -1537,54 +1538,54 @@ class Activity(Base):
     раскодирует ДО роутинга, и путь распадается на лишний сегмент). В путь идёт только uuid.
     """
     __tablename__ = "activities"
-    id = Column(String, primary_key=True)              #act:{uuid4().hex}
-    conversation_id = Column(String, index=True, default="")
-    kind = Column(String, default="")                  #board|quiz|contest|poll|pulse|timer
-    host_id = Column(String, index=True, default="")   #кто запустил
-    title = Column(String, default="")                 #что показывать в карточке ленты
-    params = Column(JSON, default=dict)                #параметры категории
-    status = Column(String, index=True, default="running")   #running | finished
-    started_at = Column(String, default="")            #ISO, ставит СЕРВЕР
-    finished_at = Column(String, default="")
-    message_id = Column(Integer, default=0)            #карточка-кнопка в ленте
+    id: Mapped[str] = mapped_column(String, primary_key=True)              #act:{uuid4().hex}
+    conversation_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    kind: Mapped[str] = mapped_column(String, default="", nullable=True)                  #board|quiz|contest|poll|pulse|timer
+    host_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)   #кто запустил
+    title: Mapped[str] = mapped_column(String, default="", nullable=True)                 #что показывать в карточке ленты
+    params: Mapped[Any] = mapped_column(JSON, default=dict, nullable=True)                #параметры категории
+    status: Mapped[str] = mapped_column(String, index=True, default="running", nullable=True)   #running | finished
+    started_at: Mapped[str] = mapped_column(String, default="", nullable=True)            #ISO, ставит СЕРВЕР
+    finished_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    message_id: Mapped[int] = mapped_column(Integer, default=0, nullable=True)            #карточка-кнопка в ленте
 
 
 class QuizSet(Base):
     """Викторина — набор вопросов в библиотеке преподавателя. НЕ в SYNC_MODELS."""
     __tablename__ = "quiz_sets"
-    id = Column(String, primary_key=True)              #quiz:{uuid4().hex}
-    author_id = Column(String, index=True, default="")
-    title = Column(String, default="")
-    description = Column(String, default="")
-    tags = Column(JSON, default=list)                  #нормализованные (регистр/пробелы)
+    id: Mapped[str] = mapped_column(String, primary_key=True)              #quiz:{uuid4().hex}
+    author_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    title: Mapped[str] = mapped_column(String, default="", nullable=True)
+    description: Mapped[str] = mapped_column(String, default="", nullable=True)
+    tags: Mapped[Any] = mapped_column(JSON, default=list, nullable=True)                  #нормализованные (регистр/пробелы)
     #private — только автору; college — всем преподавателям колледжа; stock — стартовые
     #(ознакомительные, чтобы первый открывший не увидел пустой экран).
-    visibility = Column(String, index=True, default="private")
+    visibility: Mapped[str] = mapped_column(String, index=True, default="private", nullable=True)
     #Цепочка копий: оригинал → копия 1 → копия 2. Чужую викторину нельзя править — её
     #копируют себе, и parent_id хранит, откуда она взялась.
-    parent_id = Column(String, index=True, default="")
+    parent_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
     #Ограничение времени на ВЕСЬ тест, секунды. 0 — без ограничения (так было всегда).
     #Счётчик у студента идёт от ОТКРЫТИЯ теста, а не от запуска активности: человек мог
     #зайти в беседу через десять минут после старта, и общий отсчёт съел бы его время.
-    time_limit_s = Column(Integer, default=0)
+    time_limit_s: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
     #Для какой категории набор: 'quiz' (обычная викторина) или 'contest' (соревнование).
     #Библиотеки РАЗДЕЛЬНЫЕ — у категорий разные допустимые типы заданий и разный смысл,
     #и общий список заставлял преподавателя гадать, что откуда запускается.
-    kind = Column(String, index=True, default="quiz")
-    created_at = Column(String, default="")
-    updated_at = Column(String, default="")
-    deleted = Column(Boolean, default=False, index=True)   #мягкое удаление
+    kind: Mapped[str] = mapped_column(String, index=True, default="quiz", nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=True)   #мягкое удаление
 
 
 class QuizQuestion(Base):
     """Вопрос викторины. `type`: single|multi|order|match (см. PLAN-ACTIVITIES §8.4)."""
     __tablename__ = "quiz_questions"
-    id = Column(String, primary_key=True)              #qq:{uuid4().hex}
-    quiz_id = Column(String, index=True, default="")
-    order_no = Column(Integer, default=0)
-    type = Column(String, default="single")
-    text = Column(String, default="")
-    points = Column(Integer, default=1)
+    id: Mapped[str] = mapped_column(String, primary_key=True)              #qq:{uuid4().hex}
+    quiz_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    order_no: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    type: Mapped[str] = mapped_column(String, default="single", nullable=True)
+    text: Mapped[str] = mapped_column(String, default="", nullable=True)
+    points: Mapped[int] = mapped_column(Integer, default=1, nullable=True)
 
 
 class QuizOption(Base):
@@ -1596,13 +1597,13 @@ class QuizOption(Base):
     клиенте нельзя ни при каких условиях — для локальной проверки нужен ключ, а любой
     студент прочитает его в инструментах разработчика до начала."""
     __tablename__ = "quiz_options"
-    id = Column(String, primary_key=True)              #qo:{uuid4().hex}
-    question_id = Column(String, index=True, default="")
-    order_no = Column(Integer, default=0)
-    text = Column(String, default="")
-    is_correct = Column(Boolean, default=False)        #single|multi
-    match_key = Column(String, default="")             #match: с чем сопоставляется
-    correct_position = Column(Integer, default=0)      #order: верное место (1..N)
+    id: Mapped[str] = mapped_column(String, primary_key=True)              #qo:{uuid4().hex}
+    question_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    order_no: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    text: Mapped[str] = mapped_column(String, default="", nullable=True)
+    is_correct: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)        #single|multi
+    match_key: Mapped[str] = mapped_column(String, default="", nullable=True)             #match: с чем сопоставляется
+    correct_position: Mapped[int] = mapped_column(Integer, default=0, nullable=True)      #order: верное место (1..N)
 
 
 class ActivityResult(Base):
@@ -1614,15 +1615,15 @@ class ActivityResult(Base):
     же — повторная отправка ЗАМЕНЯЕТ результат, а не создаёт второй: дрогнувшая сеть не
     должна сдваивать результат теста."""
     __tablename__ = "activity_results"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    activity_id = Column(String, index=True, default="")
-    user_id = Column(String, index=True, default="")
-    score = Column(Float, default=0.0)
-    correct_count = Column(Integer, default=0)
-    total_count = Column(Integer, default=0)
-    answers = Column(JSON, default=dict)               #что именно ответил — для разбора
-    finished_at = Column(String, default="")
-    duration_ms = Column(Integer, default=0)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    activity_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    user_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    score: Mapped[float] = mapped_column(Float, default=0.0, nullable=True)
+    correct_count: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    total_count: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    answers: Mapped[Any] = mapped_column(JSON, default=dict, nullable=True)               #что именно ответил — для разбора
+    finished_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
 
 
 class ActivityFeedback(Base):
@@ -1634,13 +1635,13 @@ class ActivityFeedback(Base):
     база, поэтому студенту пишем «преподаватель не увидит, кто это написал», а не
     «анонимно»: первое правда, второе нет, и первая же разобранная жалоба это вскроет."""
     __tablename__ = "activity_feedback"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    activity_id = Column(String, index=True, default="")
-    user_id = Column(String, index=True, default="")
-    score_1_10 = Column(Integer, default=0)
-    reason_code = Column(String, default="")
-    custom_text = Column(String, default="")
-    created_at = Column(String, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    activity_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    user_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    score_1_10: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    reason_code: Mapped[str] = mapped_column(String, default="", nullable=True)
+    custom_text: Mapped[str] = mapped_column(String, default="", nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class BoardArtifact(Base):
@@ -1651,14 +1652,14 @@ class BoardArtifact(Base):
     трафик при каждой загрузке ленты. Плюс продолжить рисование можно ТОЛЬКО штрихами —
     поверх растра рисуют заново."""
     __tablename__ = "board_artifacts"
-    id = Column(String, primary_key=True)              #board:{uuid4().hex}
-    conversation_id = Column(String, index=True, default="")
-    activity_id = Column(String, index=True, default="")
-    author_id = Column(String, default="")
-    sheet = Column(String, default="blank")            #blank | grid | lined
-    strokes = Column(JSON, default=list)
-    title = Column(String, default="")
-    created_at = Column(String, default="")
+    id: Mapped[str] = mapped_column(String, primary_key=True)              #board:{uuid4().hex}
+    conversation_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    activity_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    author_id: Mapped[str] = mapped_column(String, default="", nullable=True)
+    sheet: Mapped[str] = mapped_column(String, default="blank", nullable=True)            #blank | grid | lined
+    strokes: Mapped[Any] = mapped_column(JSON, default=list, nullable=True)
+    title: Mapped[str] = mapped_column(String, default="", nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 # ── Трекер задач беседы (05.10.2026, просьба Ярослава) ───────────────────────────────
@@ -1686,86 +1687,86 @@ class BoardArtifact(Base):
 class TrackerSettings(Base):
     """Трекер беседы: включён ли и кто вправе вести задачи. Одна строка на беседу."""
     __tablename__ = "tracker_settings"
-    conversation_id = Column(String, primary_key=True)
-    enabled = Column(Boolean, default=False)
+    conversation_id: Mapped[str] = mapped_column(String, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
     #Ставить и править задачи может КАЖДЫЙ участник (а не только владелец, админы беседы
     #и роли с правом `tracker`). Выключено по умолчанию: в учебной группе на тридцать
     #человек «каждый назначает каждому» — готовый способ завалить людей уведомлениями.
     #Небольшой команде, собравшейся на курсовую, владелец включает одним тумблером.
-    open_edit = Column(Boolean, default=False)
-    updated_at = Column(String, default="")
-    updated_by = Column(String, default="")
+    open_edit: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    updated_by: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class TrackerProject(Base):
     """«Работа» — проект внутри беседы (очередь в терминах Яндекс Трекера)."""
     __tablename__ = "tracker_projects"
-    id = Column(String, primary_key=True)               #trkp:{uuid} — выдаёт клиент
-    conversation_id = Column(String, index=True, default="")
+    id: Mapped[str] = mapped_column(String, primary_key=True)               #trkp:{uuid} — выдаёт клиент
+    conversation_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
     #Ключ работы: «KURS» → задачи «KURS-1», «KURS-2». Латиница и цифры, уникален в
     #беседе, после создания НЕ меняется — на номер задачи ссылаются в переписке, и
     #переименованный ключ превратил бы все эти ссылки в мёртвые.
-    key = Column(String, default="")
-    title = Column(String, default="")
-    description = Column(String, default="")
-    color = Column(String, default="")                  #id пресета палитры, не CSS-строка
-    position = Column(Integer, default=0)
-    archived = Column(Boolean, default=False)
+    key: Mapped[str] = mapped_column(String, default="", nullable=True)
+    title: Mapped[str] = mapped_column(String, default="", nullable=True)
+    description: Mapped[str] = mapped_column(String, default="", nullable=True)
+    color: Mapped[str] = mapped_column(String, default="", nullable=True)                  #id пресета палитры, не CSS-строка
+    position: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
     #Метки работы: [{"id", "title", "color"}]. JSON, а не таблица: меток десяток, живут
     #они только вместе с работой и отдельно нигде не ищутся.
-    labels = Column(JSON, default=list)
+    labels: Mapped[Any] = mapped_column(JSON, default=list, nullable=True)
     #Счётчик номеров задач ЭТОЙ работы. Растёт только вверх: номер удалённой задачи не
     #переиспользуется — «KURS-7» в старом сообщении не должен вдруг начать значить другое.
-    task_seq = Column(Integer, default=0)
-    created_by = Column(String, default="")
-    created_at = Column(String, default="")
-    updated_at = Column(String, default="")
+    task_seq: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    created_by: Mapped[str] = mapped_column(String, default="", nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class TrackerColumn(Base):
     """Колонка доски = статус задачи. Тип (`kind`) говорит, считать ли задачу сделанной."""
     __tablename__ = "tracker_columns"
-    id = Column(String, primary_key=True)               #trkc:{uuid}
-    conversation_id = Column(String, index=True, default="")
-    project_id = Column(String, index=True, default="")
-    title = Column(String, default="")
-    kind = Column(String, default="todo")               #todo | doing | review | done
-    position = Column(Integer, default=0)
+    id: Mapped[str] = mapped_column(String, primary_key=True)               #trkc:{uuid}
+    conversation_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    project_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    title: Mapped[str] = mapped_column(String, default="", nullable=True)
+    kind: Mapped[str] = mapped_column(String, default="todo", nullable=True)               #todo | doing | review | done
+    position: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
 
 
 class TrackerTask(Base):
     """Задача. Исполнители — отдельной таблицей (`TrackerAssignee`)."""
     __tablename__ = "tracker_tasks"
-    id = Column(String, primary_key=True)               #trkt:{uuid}
-    conversation_id = Column(String, index=True, default="")
-    project_id = Column(String, index=True, default="")
-    column_id = Column(String, index=True, default="")
-    number = Column(Integer, default=0)                 #«12» из «KURS-12» — сквозной в работе
-    kind = Column(String, default="task")               #task | bug | improvement | epic | milestone
-    title = Column(String, default="")
-    description = Column(String, default="")
-    priority = Column(String, default="normal")         #trivial | minor | normal | critical | blocker
+    id: Mapped[str] = mapped_column(String, primary_key=True)               #trkt:{uuid}
+    conversation_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    project_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    column_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    number: Mapped[int] = mapped_column(Integer, default=0, nullable=True)                 #«12» из «KURS-12» — сквозной в работе
+    kind: Mapped[str] = mapped_column(String, default="task", nullable=True)               #task | bug | improvement | epic | milestone
+    title: Mapped[str] = mapped_column(String, default="", nullable=True)
+    description: Mapped[str] = mapped_column(String, default="", nullable=True)
+    priority: Mapped[str] = mapped_column(String, default="normal", nullable=True)         #trivial | minor | normal | critical | blocker
     #Дата начала и срок: «ГГГГ-ММ-ДД» либо «ГГГГ-ММ-ДДTЧЧ:ММ» — МЕСТНОЕ время того, кто
     #ставил. Часовой пояс не храним намеренно: колледж в одном поясе, а «сдать до пятницы
     #18:00» — это 18:00 на стене аудитории, и перевод через UTC сдвигал бы срок у
     #смотрящего из дома.
-    start_date = Column(String, default="")
-    deadline = Column(String, default="")
+    start_date: Mapped[str] = mapped_column(String, default="", nullable=True)
+    deadline: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Учёт времени, в ЧАСАХ: оценка («сколько займёт») и затрачено («сколько ушло»).
-    estimate = Column(Float, default=0)
-    spent = Column(Float, default=0)
-    position = Column(Integer, default=0)
-    labels = Column(JSON, default=list)                 #id меток работы
-    checklist = Column(JSON, default=list)              #[{"id", "text", "done"}]
+    estimate: Mapped[float] = mapped_column(Float, default=0, nullable=True)
+    spent: Mapped[float] = mapped_column(Float, default=0, nullable=True)
+    position: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    labels: Mapped[Any] = mapped_column(JSON, default=list, nullable=True)                 #id меток работы
+    checklist: Mapped[Any] = mapped_column(JSON, default=list, nullable=True)              #[{"id", "text", "done"}]
     #Подзадача: id родителя из ТОЙ ЖЕ работы ('' — задача верхнего уровня).
-    parent_id = Column(String, index=True, default="")
+    parent_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
     #Связи с другими задачами беседы: [{"type": blocks|depends|relates, "task_id"}].
     #Хранятся у одной стороны; обратную сторону («блокируется задачей…») показывает клиент.
-    links = Column(JSON, default=list)
-    created_by = Column(String, default="")
-    created_at = Column(String, default="")
-    updated_at = Column(String, default="")
-    completed_at = Column(String, default="")           #когда попала в колонку «done»
+    links: Mapped[Any] = mapped_column(JSON, default=list, nullable=True)
+    created_by: Mapped[str] = mapped_column(String, default="", nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    completed_at: Mapped[str] = mapped_column(String, default="", nullable=True)           #когда попала в колонку «done»
 
 
 class TrackerAssignee(Base):
@@ -1774,27 +1775,27 @@ class TrackerAssignee(Base):
     Отдельная таблица, а не список в задаче: «мои задачи» ищутся по индексу, а кто и
     когда назначил — это и есть содержимое письма исполнителю."""
     __tablename__ = "tracker_assignees"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    conversation_id = Column(String, index=True, default="")
-    task_id = Column(String, index=True, default="")
-    user_id = Column(String, index=True, default="")
-    assigned_by = Column(String, default="")
-    assigned_at = Column(String, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    task_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    user_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    assigned_by: Mapped[str] = mapped_column(String, default="", nullable=True)
+    assigned_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class TrackerComment(Base):
     """Комментарий к задаче. Удаляется по-настоящему: в отличие от сообщения чата, на
     комментарий нельзя пожаловаться, и хранить его «для модерации» незачем."""
     __tablename__ = "tracker_comments"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    conversation_id = Column(String, index=True, default="")
-    task_id = Column(String, index=True, default="")
-    author_id = Column(String, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    task_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    author_id: Mapped[str] = mapped_column(String, default="", nullable=True)
     #Метка клиента: по ней повтор пачки после обрыва связи не удваивает комментарий
     #(клиент не знает, дошла ли первая попытка, и честно присылает её снова).
-    client_id = Column(String, default="")
-    body = Column(String, default="")
-    created_at = Column(String, default="")
+    client_id: Mapped[str] = mapped_column(String, default="", nullable=True)
+    body: Mapped[str] = mapped_column(String, default="", nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class TrackerActivity(Base):
@@ -1804,13 +1805,13 @@ class TrackerActivity(Base):
     вместе с задачей). `data` — подробности события: {"field", "old", "new"} у смены
     поля, {"from", "to"} у перехода между колонками, {"user_id", "name"} у назначения."""
     __tablename__ = "tracker_activity"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    conversation_id = Column(String, index=True, default="")
-    task_id = Column(String, index=True, default="")
-    actor_id = Column(String, default="")
-    kind = Column(String, default="")                   #created | moved | assigned | unassigned | changed | commented
-    data = Column(JSON, default=dict)
-    created_at = Column(String, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    task_id: Mapped[str] = mapped_column(String, index=True, default="", nullable=True)
+    actor_id: Mapped[str] = mapped_column(String, default="", nullable=True)
+    kind: Mapped[str] = mapped_column(String, default="", nullable=True)                   #created | moved | assigned | unassigned | changed | commented
+    data: Mapped[Any] = mapped_column(JSON, default=dict, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 def direct_conversation_id(uid_a: str, uid_b: str) -> str:
@@ -1831,34 +1832,34 @@ class Course(Base):
     Виден студентам своей группы, авторам и админу. Архивируется (`archived`), жёстко не
     удаляется: на материалы/задания могут быть ссылки, а история курса — учебный документ."""
     __tablename__ = "courses"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    title = Column(String, default="", index=True)
-    subject = Column(String, default="", index=True)      #предмет курса
-    group_name = Column(String, default="", index=True)   #для какой учебной группы
-    description = Column(String, default="")
-    created_by = Column(String, default="")               #user.id создателя
-    created_at = Column(String, default="")
-    updated_at = Column(String, default="")
-    archived = Column(Boolean, default=False)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)
+    subject: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)      #предмет курса
+    group_name: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)   #для какой учебной группы
+    description: Mapped[str] = mapped_column(String, default="", nullable=True)
+    created_by: Mapped[str] = mapped_column(String, default="", nullable=True)               #user.id создателя
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    updated_at: Mapped[str] = mapped_column(String, default="", nullable=True)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
 
 
 class CourseAuthor(Base):
     """Автор курса (преподаватель). M2M курс↔преподаватель; создатель добавляется первым."""
     __tablename__ = "course_authors"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    course_id = Column(Integer, index=True)
-    teacher_id = Column(String, default="", index=True)   #user.id преподавателя
-    added_at = Column(String, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    course_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    teacher_id: Mapped[str] = mapped_column(String, default="", index=True, nullable=True)   #user.id преподавателя
+    added_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class CourseSection(Base):
     """Раздел структуры курса — нумерованный пункт списка «Структура курса»."""
     __tablename__ = "course_sections"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    course_id = Column(Integer, index=True)
-    title = Column(String, default="")
-    position = Column(Integer, default=0)                 #порядок (№ п/п)
-    created_at = Column(String, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    course_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    title: Mapped[str] = mapped_column(String, default="", nullable=True)
+    position: Mapped[int] = mapped_column(Integer, default=0, nullable=True)                 #порядок (№ п/п)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class CourseMaterial(Base):
@@ -1867,28 +1868,28 @@ class CourseMaterial(Base):
     в `file_path` тогда лежит id вложения (`att:<hex>`), владелец которого — `course:<id>`
     (аудит F-26, `routers/web/courses.py`)."""
     __tablename__ = "course_materials"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    course_id = Column(Integer, index=True)
-    section_id = Column(Integer, default=0)               #0 — материал вне раздела
-    kind = Column(String, default="link")                #link | file | text
-    title = Column(String, default="")
-    url = Column(String, default="")                     #для link
-    file_path = Column(String, default="")               #для file: id вложения att:<hex>
-    position = Column(Integer, default=0)
-    created_at = Column(String, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    course_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    section_id: Mapped[int] = mapped_column(Integer, default=0, nullable=True)               #0 — материал вне раздела
+    kind: Mapped[str] = mapped_column(String, default="link", nullable=True)                #link | file | text
+    title: Mapped[str] = mapped_column(String, default="", nullable=True)
+    url: Mapped[str] = mapped_column(String, default="", nullable=True)                     #для link
+    file_path: Mapped[str] = mapped_column(String, default="", nullable=True)               #для file: id вложения att:<hex>
+    position: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class CourseAssignment(Base):
     """Задание курса (таблица «Задания»): что сдать и до какого срока, кто выдал."""
     __tablename__ = "course_assignments"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    course_id = Column(Integer, index=True)
-    title = Column(String, default="")
-    description = Column(String, default="")
-    due_date = Column(String, default="")                #срок ('ДД.ММ.ГГГГ' или ISO)
-    teacher_id = Column(String, default="")              #кто выдал (user.id)
-    url = Column(String, default="")                     #прикреплённая ссылка (файл — потом)
-    created_at = Column(String, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    course_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    title: Mapped[str] = mapped_column(String, default="", nullable=True)
+    description: Mapped[str] = mapped_column(String, default="", nullable=True)
+    due_date: Mapped[str] = mapped_column(String, default="", nullable=True)                #срок ('ДД.ММ.ГГГГ' или ISO)
+    teacher_id: Mapped[str] = mapped_column(String, default="", nullable=True)              #кто выдал (user.id)
+    url: Mapped[str] = mapped_column(String, default="", nullable=True)                     #прикреплённая ссылка (файл — потом)
+    created_at: Mapped[str] = mapped_column(String, default="", nullable=True)
 
 
 class UserAchievement(Base):
@@ -1907,52 +1908,10 @@ class UserAchievement(Base):
     видят другие люди, открывшие карточку. Поэтому список того, что показывать,
     выбирает сам человек, а не мы за него."""
     __tablename__ = "user_achievements"
-    user_id = Column(String, primary_key=True, index=True)
-    achievement_id = Column(String, primary_key=True)
-    unlocked_at = Column(String, default="")             #ISO UTC, ставит сервер
-    showcase = Column(Boolean, default=False)
-
-
-class EventOutbox(Base):
-    """Очередь серверных событий (transactional outbox) — таблица под `app/event_outbox.py`.
-
-    🔥 ЗАВЕДЕНА 20.09.2026, ПОТОМУ ЧТО МОДУЛЬ ПРИЕХАЛ БЕЗ НЕЁ. Слияние 3.9.5.1 принесло
-    `server/app/event_outbox.py` (310 строк) и `tests/test_event_outbox.py`, а модели —
-    нет. Следствие было хуже неработающей функции: `pytest` в `server/` падал НА СБОРЕ
-    (`ImportError: cannot import name 'EventOutbox'`) и не запускал НИ ОДНОГО теста из
-    полутора тысяч. То есть весь серверный прогон на этой ветке был недоступен, и
-    выглядело это не как «красный тест», а как мгновенная остановка.
-
-    ⚠️ Смысл очереди — не «спасти сообщение» (потери и так нет: `_broadcast` шлёт сигнал,
-    а не текст, и опрос его страхует), а СНЯТЬ ЭТОТ ОПРОС: живой сокет разрежает его
-    вдевятеро, и его потеря стоит нам почти целого ядра (docs/research/PERF-SCALE-2026.md).
-
-    ⚠️ НЕ в `SYNC_MODELS` и не будет: это служебная серверная очередь, как и весь
-    мессенджер. Десктопу она не нужна, а попав в синк, она возила бы по сети события,
-    смысл которых живёт ровно в одном процессе.
-
-    ⚠️ Таблица НОВАЯ, поэтому `create_all` заводит её сам — ручной `ALTER` нужен только
-    новым КОЛОНКАМ в существующих таблицах (инвариант проекта).
-
-    ⚠️ Времена — целые секунды epoch, а не ISO-строки: по ним идут сравнения «пора ли
-    публиковать» и «истёк ли лизинг», и в этом единственном месте продукта числовой
-    порядок важнее читаемости. Payload — JSON с белым списком ключей, ПДн в него не
-    попадают по построению (проверка в самом модуле).
-    """
-    __tablename__ = "event_outbox"
-    id = Column(String, primary_key=True)                  #uuid4 или свой event_id
-    event_type = Column(String, index=True, default="")
-    schema_version = Column(Integer, default=1)
-    aggregate_type = Column(String, index=True, default="")
-    aggregate_id = Column(String, index=True, default="")
-    payload = Column(JSON, default=dict)
-    created_ts = Column(Integer, index=True, default=0)
-    available_ts = Column(Integer, index=True, default=0)  #когда можно публиковать
-    attempts = Column(Integer, default=0)
-    locked_until = Column(Integer, index=True, default=0)  #лизинг обработчика
-    published_ts = Column(Integer, index=True, default=0)  #0 — ещё не опубликовано
-    dead_lettered = Column(Boolean, index=True, default=False)
-    last_error = Column(String, default="")
+    user_id: Mapped[str] = mapped_column(String, primary_key=True, index=True)
+    achievement_id: Mapped[str] = mapped_column(String, primary_key=True)
+    unlocked_at: Mapped[str] = mapped_column(String, default="", nullable=True)             #ISO UTC, ставит сервер
+    showcase: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
 
 
 class EasterEggLog(Base):
@@ -1962,15 +1921,15 @@ class EasterEggLog(Base):
     снова (у неё свой суточный кулдаун). Строк будет много, поэтому уборка старше
     полугода — в `retention.py`, рядом с надгробиями и уведомлениями."""
     __tablename__ = "easter_egg_log"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    user_id = Column(String, index=True)
-    egg_id = Column(String, index=True)
-    triggered_at = Column(String, default="")            #ISO UTC
-    created_ts = Column(Integer, default=0, index=True)  #unix — быстрый фильтр уборки
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str | None] = mapped_column(String, index=True)
+    egg_id: Mapped[str | None] = mapped_column(String, index=True)
+    triggered_at: Mapped[str] = mapped_column(String, default="", nullable=True)            #ISO UTC
+    created_ts: Mapped[int] = mapped_column(Integer, default=0, index=True, nullable=True)  #unix — быстрый фильтр уборки
 
 
-#Any, а не type[Base]: `declarative_base()` для проверки типов безымянна, и без подсказки
-#словарь моделей выводится как type[object] без __tablename__.
+#Any, а не type[Base]: синк берёт у модели `__table__.primary_key.columns` и `create()`, а
+#SQLAlchemy объявляет `__table__` общим FromClause, хотя во время работы это Table.
 SYNC_MODELS: dict[str, Any] = {
     "users": User,
     "groups": Group,
@@ -2016,10 +1975,10 @@ class SyncClock(Base):
               (`python -m app.sync_clock --new-epoch`): номера после отката пойдут заново,
               и курсор, сохранённый до отката, указывал бы на ЧУЖИЕ изменения."""
     __tablename__ = "sync_clock"
-    id = Column(Integer, primary_key=True)
-    seq = Column(Integer, nullable=False, default=0)
-    horizon = Column(Integer, nullable=False, default=0)
-    epoch = Column(String, nullable=False, default="")
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    horizon: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    epoch: Mapped[str] = mapped_column(String, nullable=False, default="")
 
 
 class SyncDelete(Base):
@@ -2032,8 +1991,8 @@ class SyncDelete(Base):
     `sync_clock.SCOPE_FIELDS`): по ним сервер решает, кому вообще можно сообщить ключ.
     Ключ оценки содержит id студента, и рассылать его всем было бы утечкой."""
     __tablename__ = "sync_deletes"
-    seq = Column(Integer, primary_key=True)
-    tbl = Column(String, nullable=False, default="")
-    pk = Column(String, nullable=False, default="")
-    scope = Column(String, nullable=False, default="")
-    at = Column(String, nullable=False, default="", index=True)
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tbl: Mapped[str] = mapped_column(String, nullable=False, default="")
+    pk: Mapped[str] = mapped_column(String, nullable=False, default="")
+    scope: Mapped[str] = mapped_column(String, nullable=False, default="")
+    at: Mapped[str] = mapped_column(String, nullable=False, default="", index=True)

@@ -30,9 +30,10 @@ from app import translate_service
 def fake_engine(monkeypatch):
     """Подменяем сам вызов модели: возвращает пометку и запоминает параметры.
 
-    ⚠️ ДОСТУПНОСТЬ ПОДМЕНЯЕМ ЦЕЛИКОМ — через `status`, а не через `engine_available`.
+    ⚠️ ДОСТУПНОСТЬ ПОДМЕНЯЕМ ЦЕЛИКОМ — через `status`, единственную точку правды.
 
-    🔥 Здесь была мина, и она сработала 02.09.2026. Фикстура патчила `engine_available`,
+    🔥 Здесь была мина, и она сработала 02.09.2026. Фикстура патчила прежнюю
+    `engine_available` (вызывающих не осталось, с 05.11.2026 она в `archive/`),
     но `translate()` с того же дня спрашивает не её, а `status()` (одна точка правды на
     текст причины — иначе подпись в диалоге и ответ на нажатие говорили бы разное). В
     результате прогон стал ЗАВИСЕТЬ ОТ МАШИНЫ: у кого Argos с моделями установлен —
@@ -53,9 +54,6 @@ def fake_engine(monkeypatch):
     monkeypatch.setattr(translate_service, "status", lambda: {
         "available": True, "installed": True, "models": True,
         "pairs": ["ru->en", "en->ru"], "source": "fake", "reason": ""})
-    #Оставляем и старую подмену: часть кода зовёт её напрямую, и рассинхрон между двумя
-    #ответами внутри одного теста запутал бы сильнее, чем помог.
-    monkeypatch.setattr(translate_service, "engine_available", lambda: True)
     translate_service._CACHE.clear()
     return calls
 
@@ -96,7 +94,6 @@ def test_unavailable_translator_is_an_honest_refusal(monkeypatch):
     monkeypatch.setattr(translate_service, "status", lambda: {
         "available": True, "installed": True, "models": True,
         "pairs": ["ru->en"], "source": "fake", "reason": ""})
-    monkeypatch.setattr(translate_service, "engine_available", lambda: True)
     monkeypatch.setattr(translate_service, "_argos_translate", lambda *a, **k: "")
     translate_service._CACHE.clear()
     out = translate_service.translate("Hello there", "ru")
@@ -137,7 +134,6 @@ def test_hung_request_is_cut_by_the_hard_timeout(monkeypatch):
     monkeypatch.setattr(translate_service, "status", lambda: {
         "available": True, "installed": True, "models": True,
         "pairs": ["ru->en"], "source": "fake", "reason": ""})
-    monkeypatch.setattr(translate_service, "engine_available", lambda: True)
     monkeypatch.setattr(translate_service, "_argos_translate", slow)
     monkeypatch.setattr(translate_service, "_REQUEST_TIMEOUT_S", 0.05)
     translate_service._CACHE.clear()
@@ -407,37 +403,3 @@ def test_status_is_cheap_and_never_loads_a_model(client, monkeypatch):
     h = make_admin(client)
     client.get("/web/messenger/translate/status", headers=h)
     assert not called, "status() полез за моделью — ответ обязан быть дешёвым"
-
-
-def test_no_test_here_depends_on_a_real_argos_install():
-    """🔒 СТОРОЖ: прогон этого файла не имеет права зависеть от машины.
-
-    02.09.2026 пять тестов были зелёными у того, у кого установлен Argos с моделями, и
-    красными у остальных — фикстура подменяла `engine_available`, а продукт с того же дня
-    спрашивает `status()`. Обнаружилось это случайно; молчаливая половина той же болезни
-    хуже — «25 зелёных» у двух людей означали бы разные прогоны, и никто бы не знал.
-
-    Проверяем СВОЙСТВО текста тестов: кто подменяет доступность переводчика, обязан
-    подменить `status` — единственную функцию, которую спрашивает `translate()`. Патч
-    одной лишь `engine_available` означает, что тест унаследует состояние машины.
-
-    ⚠️ Сторож нарочно текстовый: поведение «тест зависит от машины» изнутри одного
-    прогона не измерить — на машине, где Argos не установлен, обе ветки совпадают.
-    """
-    import os
-    import re
-    here = os.path.dirname(os.path.abspath(__file__))
-    body = open(os.path.join(here, "test_translate.py"), encoding="utf-8").read()
-
-    #Режем по функциям: патч в одной не оправдывает его отсутствие в соседней.
-    blocks = re.split(r"^def ", body, flags=re.M)
-    guilty = []
-    for block in blocks:
-        if 'monkeypatch.setattr(translate_service, "engine_available"' not in block:
-            continue
-        if 'monkeypatch.setattr(translate_service, "status"' in block:
-            continue
-        guilty.append(block.split("(")[0].strip()[:60])
-    assert not guilty, (
-        "эти тесты подменяют engine_available, но не status — они унаследуют состояние "
-        "машины и будут зелёными только там, где установлен Argos: %s" % ", ".join(guilty))

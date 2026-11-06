@@ -127,15 +127,6 @@ def detect(text: str) -> str:
 _ENGINES: dict = {}
 
 
-def engine_available() -> bool:
-    """Установлен ли пакет argostranslate. Без него перевод честно не работает."""
-    try:
-        import argostranslate.translate  # noqa: F401
-        return True
-    except Exception:
-        return False
-
-
 def installed_pairs() -> list:
     """Какие пары языков реально установлены — для диагностики и админки.
 

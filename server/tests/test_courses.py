@@ -202,3 +202,24 @@ def test_course_list_query_count_does_not_grow_with_courses(client):
     assert by_id[first]["materials_count"] == 1
     assert sum(c["materials_count"] for c in courses) == 1
     assert all(c["assignments_count"] == 0 for c in courses)
+
+
+def test_moderator_gets_an_empty_course_list_not_a_server_error(client):
+    """Ветка «иначе» в списке курсов была подписана «admin», но туда же попадал модератор:
+    список оставался None, и обход падал TypeError — 500 (найдено проверкой типов 05.11.2026).
+    Курсов модератор не ведёт и не проходит — пустой список, даже когда курсы есть."""
+    admin = make_admin(client)
+    teacher = make_teacher(client, admin)
+    assign_teacher(client, admin, "teach:teacher1", "К74-1", "Математика")
+    _new_course(client, teacher)
+    r = client.post("/web/admin/moderators",
+                    json={"login": "moder1", "password": "moderpass1", "full_name": "Дежурный"},
+                    headers=admin)
+    assert r.status_code == 200, r.text
+    r = client.post("/auth/login", json={"login": "moder1", "password": "moderpass1"})
+    moder = {"Authorization": "Bearer " + r.json()["access_token"]}
+    r = client.get("/web/courses", headers=moder)
+    assert r.status_code == 200, r.text
+    assert r.json()["courses"] == []
+    #Админ при этом курс видит: ветка админа не задета.
+    assert len(client.get("/web/courses", headers=admin).json()["courses"]) == 1

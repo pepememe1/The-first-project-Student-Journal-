@@ -262,10 +262,12 @@ follow_imports = "silent"
 #⚠️ `data/exports.py` удалён 01.09.2026 и простоял здесь месяц: mypy падал на «Cannot read
 #file» ДО проверки, то есть типы не проверялись вообще (найдено 02.10.2026).
 #
-#05.11.2026: список расширен с 5 до 109 модулей из 167; проверка идёт в CI (задача
-#«Клиентские тесты»), до этого её запускали только руками. Вне списка — в основном
-#мессенджер, запись журнала и модели: там тысячи ошибок от колонок SQLAlchemy без типов
-#(Column[str] вместо str), их лечит переход моделей на Mapped[...], а не правка по месту.
+#05.11.2026: список расширен с 5 до 129 модулей из 166; проверка идёт в CI (задача
+#«Клиентские тесты»), до этого её запускали только руками. Модели переведены на
+#Mapped[...] (схема базы та же — сверено снимком DDL), у мессенджера явный __all__. Вне
+#списка — 38 модулей с ~270 ошибками: в основном переменная, переиспользованная под другой
+#тип, и None, который mypy не видит отсечённым выше. Одна находка была настоящей (500 у
+#модератора на списке курсов) — новые модули сюда переводить по мере правок.
 #Платформа закреплена win32: так CI на Linux видит ровно то же, что машина разработчика,
 #а код программы с ctypes.windll и winreg не краснеет за атрибуты, которых нет на Linux.
 platform = "win32"
@@ -277,22 +279,32 @@ files = ["app_paths.py", "college_clock.py", "data/app_settings.py", "data/audit
          "desktop/webview2_app.py", "desktop/webview2_shell.py", "desktop_update.py",
          "dropout_risk.py", "estimators.py", "grading.py", "log.py", "ota_files.py",
          "profanity_filter.py", "reminder_parse.py", "schedule/model.py", "schedule/parser.py",
-         "server/app/activity_grading.py", "server/app/activity_state.py",
-         "server/app/alarm.py", "server/app/alarm_watch.py", "server/app/audit.py",
-         "server/app/canary.py", "server/app/client_app.py", "server/app/client_metrics.py",
-         "server/app/config.py", "server/app/connect.py", "server/app/course_rollover.py",
-         "server/app/curator_report.py", "server/app/data_transfer.py", "server/app/db.py",
-         "server/app/docx_export.py", "server/app/events.py", "server/app/gif_service.py",
-         "server/app/grade_policy.py", "server/app/group_archive.py", "server/app/hostcaps.py",
-         "server/app/ipgeo.py", "server/app/jobs_status.py", "server/app/klipy_media.py",
-         "server/app/mailer.py", "server/app/maintenance.py", "server/app/media_refs.py",
-         "server/app/message_search.py", "server/app/messenger_ai.py",
+         "server/app/account_sessions.py", "server/app/activity_grading.py",
+         "server/app/activity_state.py", "server/app/alarm.py", "server/app/alarm_watch.py",
+         "server/app/audit.py", "server/app/canary.py", "server/app/client_app.py",
+         "server/app/client_metrics.py", "server/app/config.py", "server/app/connect.py",
+         "server/app/course_rollover.py", "server/app/curator_report.py",
+         "server/app/data_transfer.py", "server/app/db.py", "server/app/docx_export.py",
+         "server/app/events.py", "server/app/gif_service.py", "server/app/grade_policy.py",
+         "server/app/group_archive.py", "server/app/hostcaps.py", "server/app/ipgeo.py",
+         "server/app/issued_credentials.py", "server/app/jobs_status.py",
+         "server/app/klipy_media.py", "server/app/login_guard.py", "server/app/mailer.py",
+         "server/app/maintenance.py", "server/app/media_refs.py",
+         "server/app/message_search.py", "server/app/messenger_ai.py", "server/app/models.py",
          "server/app/msg_limit.py", "server/app/person_rules.py", "server/app/qr.py",
          "server/app/reg_utils.py", "server/app/report_charts.py", "server/app/report_mail.py",
-         "server/app/request_metrics.py", "server/app/routers/appupdate.py",
-         "server/app/routers/clientreport.py", "server/app/routers/desktopupdate.py",
-         "server/app/routers/honeypot.py", "server/app/routers/media.py",
-         "server/app/routers/serverinfo.py", "server/app/routers/web/siteinfo.py",
+         "server/app/request_metrics.py", "server/app/retention.py",
+         "server/app/routers/admin.py", "server/app/routers/appupdate.py",
+         "server/app/routers/clientreport.py", "server/app/routers/connect.py",
+         "server/app/routers/desktopupdate.py", "server/app/routers/honeypot.py",
+         "server/app/routers/me.py", "server/app/routers/media.py",
+         "server/app/routers/messenger/attachments.py",
+         "server/app/routers/messenger/channels.py", "server/app/routers/messenger/extras.py",
+         "server/app/routers/messenger/reminders.py", "server/app/routers/messenger/safety.py",
+         "server/app/routers/messenger/ws.py", "server/app/routers/parent.py",
+         "server/app/routers/publicschedule.py", "server/app/routers/serverinfo.py",
+         "server/app/routers/vector.py", "server/app/routers/web/_common.py",
+         "server/app/routers/web/achievements.py", "server/app/routers/web/siteinfo.py",
          "server/app/routers/web/termgrades.py", "server/app/rustore_push.py",
          "server/app/schedule_conflicts.py", "server/app/schedule_web.py",
          "server/app/schemas.py", "server/app/secrets_source.py", "server/app/security.py",
@@ -301,12 +313,12 @@ files = ["app_paths.py", "college_clock.py", "data/app_settings.py", "data/audit
          "server/app/totp.py", "server/app/translate_service.py", "server/app/tts_service.py",
          "server/app/vector_llm.py", "server/app/versioning.py", "server/app/vuln_watch.py",
          "server/app/xlsx_export.py", "server/backfill_student_id.py",
-         "server/bench_messenger.py", "server/deploy/infra/scanner_repeat_seed.py",
-         "server/encrypt_db.py", "server/mfa_admin.py", "server/migrate_grade_keys.py",
-         "server/rotate_db_key.py", "server/run.py", "server/seed_demo.py", "server/serve.py",
-         "server/verify_audit.py", "study_hours.py", "sync/sync_client.py",
-         "sync/sync_runner.py", "teacher_match.py", "vector_nlu.py", "voice_command.py",
-         "weather.py"]
+         "server/bench_messenger.py", "server/create_moderator.py",
+         "server/deploy/infra/scanner_repeat_seed.py", "server/encrypt_db.py",
+         "server/mfa_admin.py", "server/migrate_grade_keys.py", "server/rotate_db_key.py",
+         "server/run.py", "server/seed_demo.py", "server/serve.py", "server/verify_audit.py",
+         "study_hours.py", "sync/sync_client.py", "sync/sync_runner.py", "teacher_match.py",
+         "vector_nlu.py", "voice_command.py", "weather.py"]
 
 [tool.bandit]
 #SAST по НАШЕМУ коду. Заведён 29.08.2026 вместе с починкой CI.

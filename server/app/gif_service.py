@@ -157,7 +157,7 @@ def mark_shared(slug: str) -> None:
         log.warning("Klipy share-уведомление не удалось (%s): %s", slug, e)
 
 
-def invalidate_categories_cache() -> None:
+def invalidate_categories_cache_for_tests() -> None:
     """Для тестов — сбросить TTL-кэш категорий между прогонами."""
     _CATEGORIES_CACHE["ts"] = 0.0
     _CATEGORIES_CACHE["data"] = []

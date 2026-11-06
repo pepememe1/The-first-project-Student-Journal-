@@ -160,26 +160,25 @@ def list_courses(user: User = Depends(get_current_user), db: Session = Depends(g
         g = (user.group_name or "")
         if not g:
             return {"courses": []}   #студент без группы не видит «безгруппных» курсов ('' == '')
-        query = query.filter(Course.group_name == g, Course.archived == False)  # noqa: E712
+        rows = query.filter(Course.group_name == g, Course.archived == False).all()  # noqa: E712
     elif user.role == "parent":
         groups = _parent_group_names(db, user)
         if not groups:
             return {"courses": []}
-        query = query.filter(Course.group_name.in_(groups), Course.archived == False)  # noqa: E712
+        rows = query.filter(Course.group_name.in_(groups), Course.archived == False).all()  # noqa: E712
     elif user.role == "teacher":
         author_cids = [a.course_id for a in
                        db.query(CourseAuthor).filter(CourseAuthor.teacher_id == user.id).all()]
         pairs = _teacher_pairs(db, user)
         # фильтрация по парам — в Python: пар немного, а составить OR по кортежам в SQLite неудобно
-        rows = query.all()
-        cand = [c for c in rows if c.id in author_cids or (c.group_name, c.subject) in pairs]
-        rows = cand
-    else:  # admin
-        rows = None
-    if user.role in ("student", "parent"):
-        rows = query.all()
+        rows = [c for c in query.all()
+                if c.id in author_cids or (c.group_name, c.subject) in pairs]
     elif user.role == "admin":
         rows = query.all() if include_archived else query.filter(Course.archived == False).all()  # noqa: E712
+    else:
+        #Модератор курсов не ведёт и не проходит. Прежде он попадал в ветку админа с пустым
+        #списком None и получал 500 (найдено проверкой типов 05.11.2026).
+        return {"courses": []}
     ql = (q or "").strip().lower()
     picked = [c for c in rows
               if not ql or ql in (c.title or "").lower() or ql in (c.subject or "").lower()]

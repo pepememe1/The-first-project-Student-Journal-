@@ -169,12 +169,6 @@ def flush_pending(send=None) -> int:
     return len(done)
 
 
-def heartbeat(now: float | None = None) -> None:
-    def apply(st):
-        st["heartbeat"] = time.time() if now is None else now
-    update_state(apply)
-
-
 UPTIME_DAYS = 40
 
 

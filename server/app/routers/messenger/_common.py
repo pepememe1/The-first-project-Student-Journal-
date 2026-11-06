@@ -2086,10 +2086,50 @@ def _ws_token(ws: WebSocket) -> tuple:
     return "", None
 
 
-#⚠️ __all__ СЧИТАЕТСЯ АВТОМАТИЧЕСКИ, и это не лень. У соседнего пакета
-#`routers/web/_common.py` список имён задан руками, и там уже ловили NameError в
-#рантайме при совершенно зелёной компиляции: имя добавили в блок импорта и забыли
-#дописать в `__all__`. Здесь забыть нечего — список берётся из самого модуля.
-#Почти все имена мессенджера начинаются с подчёркивания, а такие `import *` без
-#явного `__all__` не переносит вовсе, поэтому список обязателен.
-__all__ = sorted(k for k in list(globals()) if not k.startswith("__"))
+#Список имён явный: `import *` без `__all__` не переносит имён с подчёркиванием, а
+#вычисляемый список (до 05.11.2026 — из globals()) не видит проверка типов, и соседние
+#модули давали 1626 ложных «имя не определено». Забыть имя нельзя и так: всё, что
+#объявляет модуль, сверяет с этим списком test_messenger_common_all.py.
+__all__ = [
+    "APIRouter", "Attachment", "AuditEvent", "AuthSession", "BlockedUser", "Body",
+    "Conversation", "ConversationIgnore", "ConversationInvite", "ConversationParticipant",
+    "ConversationRole", "CuratorReport", "Depends", "Group", "HTTPException", "IMAGE_LABEL",
+    "MODERATION_ROLES", "Message", "MessageEdit", "MessageHidden", "MessageReaction",
+    "MessageReport", "MessageTemplate", "MutedUser", "NotifyEvent", "ParentLink", "Query",
+    "REPORTS_PER_DAY", "Request", "SYSTEM_SENDER_ID", "SYSTEM_SENDER_NAME", "Session",
+    "SessionLocal", "SubjectHours", "SupportTicket", "TrackerSettings", "User", "UserNote",
+    "UserReport", "UserStatus", "WebSocket", "WebSocketDisconnect", "_ALL_PERMISSIONS",
+    "_CHANNEL_CREATOR_ROLES", "_CLEAR_CMD_RE", "_CLEAR_MAX_N", "_CTX_CHARS", "_CTX_MESSAGES",
+    "_DEFAULT_PAGE", "_DEFAULT_ROLE_PERMISSIONS", "_GROUP_CREATOR_ROLES", "_MANAGER_ROLES",
+    "_MAX_IMAGE_CHARS", "_MAX_MSG_CHARS", "_MAX_NOTE_CHARS", "_MAX_PAGE", "_MAX_TEMPLATES",
+    "_MENTION_RE", "_MENTION_SCAN_LIMIT", "_MUTE_CMD_RE", "_PAGE_USERS", "_REACTIONS",
+    "_REASONS", "_REPORT_CMD_RE", "_REPORT_STATUSES", "_REVEAL_MODERATORS_TO",
+    "_ROLE_TEMPLATES", "_STAFF_ROLES", "_STAFF_VIEWER", "_STATUS_KINDS", "_SUMMARY_CACHE",
+    "_SYS_SEP", "_StaffViewer", "_URL_RE", "_VECTOR_CMD_RE", "_WRITER_ROLES", "_WSManager",
+    "_active_parent_ids_for_group", "_att_map", "_attach_activity_meta", "_attach_reactions",
+    "_attach_reply_counts", "_attach_report_meta", "_attach_rich_meta",
+    "_blank_quotes_of_deleted", "_blocked_between", "_body_snapshot", "_broadcast",
+    "_can_delete_for_all", "_can_pin", "_conversation", "_create_flood_ticket",
+    "_create_report", "_ensure_direct", "_ensure_saved", "_ensure_system_channel", "_feed_ref",
+    "_gname", "_gtoken", "_guard_can_create", "_guard_can_write", "_guard_direct_allowed",
+    "_guard_direct_write", "_guard_flood", "_guard_not_blocked", "_guard_not_muted",
+    "_handle_clear_command", "_handle_mute_command", "_handle_report_command",
+    "_handle_vector_command", "_hidden_ids", "_hook_log", "_invite", "_is_muted",
+    "_is_vector_message", "_iso_to_ddmmyyyy", "_logging", "_mark_read", "_mask_names",
+    "_masked_for", "_masked_moderator_card", "_may_list_parent", "_message_in_conv", "_msg_out",
+    "_msgs_out", "_mute_expired", "_mute_refusal", "_mute_row", "_muted_set", "_names_for",
+    "_needs_invite", "_neg_key", "_notify_invites", "_notify_loud_mentions",
+    "_notify_recipients", "_now", "_online_logins", "_parent_group_names", "_parse_mentions",
+    "_participant", "_participant_ids", "_permissions_for", "_personal_view", "_poll_cell",
+    "_post_system_channel_message", "_reminder_out", "_report_archived", "_report_groups_for",
+    "_report_out", "_report_quota_left", "_require_manager", "_require_participant",
+    "_require_permission", "_require_report_access", "_require_report_quota",
+    "_resolve_participant_by_name", "_resolve_report_group", "_safe_user", "_saved_context",
+    "_saved_conv_id", "_sender_aliases", "_status_map", "_system", "_unalias",
+    "_unhide_participants", "_visible_messages_query", "_ws_token", "asyncio", "audit",
+    "datetime", "decode_token", "direct_conversation_id", "ensure_group_schedule_channel",
+    "events", "func", "get_current_user", "get_db", "media_refs", "mod_router",
+    "moderator_alias", "moderator_display_name", "msg_limit", "next_moderator_number",
+    "notify_grade_posted", "notify_substitution", "re", "require_admin", "require_moderation",
+    "router", "shared_state", "timezone", "user_fio", "uuid4", "ws_manager",
+]

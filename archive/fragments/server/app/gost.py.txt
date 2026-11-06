@@ -1,0 +1,11 @@
+Фрагменты, вырезанные из server/app/gost.py 05.11.2026 (ревью 05.11.2026: вызывающих в продукте нет, гейт CI tools/code_health.py dead. Архив: не исполняется, не импортируется, не проверяется.)
+
+# ── из server/app/gost.py: blind_index (строки 95–101 до переноса) ──
+# слепой индекс для поиска по зашифрованному полю — задел, вызывающих не было ни разу.
+def blind_index(value: str) -> str:
+    """Детерминированный «слепой индекс» значения (для поиска по зашифрованному полю).
+    HMAC-Стрибог(index_key, value). Открытое значение по индексу не восстановить."""
+    v = (value or "").strip().lower().encode("utf-8")
+    key = _index_key()
+    #HMAC поверх Стрибог-256 (совместимо и с OpenSSL-движком, и с gostcrypto).
+    return hmac.new(key, v, lambda: _StreebogHasher()).hexdigest()

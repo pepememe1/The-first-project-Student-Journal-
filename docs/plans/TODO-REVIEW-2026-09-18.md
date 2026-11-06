@@ -310,9 +310,9 @@
 
 ### T01 — P2 — Новый серверный event outbox не собран в работающий механизм [Код]
 
-- [x] ✅ ЗАКРЫТО — аудит 22.09, F-21 — выбран второй путь приёмки: модуль ЯВНО помечен неподключённым, подключение — часть `PLAN-MULTIWORKER.md`; server/tests/test_event_outbox.py::test_the_docstring_tells_the_truth_about_wiring
+- [x] ✅ ЗАКРЫТО — аудит 22.09, F-21 — выбран второй путь приёмки: модуль ЯВНО помечен неподключённым, подключение — часть `PLAN-MULTIWORKER.md`; archive/tests/test_event_outbox.py::test_the_docstring_tells_the_truth_about_wiring (модуль и тест в `archive/` с 05.11.2026)
 - [x] Завершить реализацию и интеграцию либо явно отделить незавершённый эксперимент от рабочего набора.
-- **Доказательство:** незакоммиченный [event_outbox.py](../../server/app/event_outbox.py):25 импортирует `EventOutbox`, которого нет в [models.py](../../server/app/models.py); [test_event_outbox.py](../../server/tests/test_event_outbox.py):5,17 импортирует тот же отсутствующий класс. Поиск по `server/app` не обнаружил подключение enqueue/dispatcher к продуктовому пути; [messages.py](../../server/app/routers/messenger/messages.py):406–417 по-прежнему выполняет commit и последующее вещание отдельно.
+- **Доказательство:** незакоммиченный [event_outbox.py](../../archive/server/app/event_outbox.py):25 импортирует `EventOutbox`, которого нет в [models.py](../../server/app/models.py); [test_event_outbox.py](../../archive/tests/test_event_outbox.py):5,17 импортирует тот же отсутствующий класс. Поиск по `server/app` не обнаружил подключение enqueue/dispatcher к продуктовому пути; [messages.py](../../server/app/routers/messenger/messages.py):406–417 по-прежнему выполняет commit и последующее вещание отдельно.
 - **Последствия:** модуль и его тестовый файл не могут корректно импортироваться в текущем составе. Наличие заготовки не обеспечивает доставку событий после сбоя между commit и рассылкой.
 - **Приёмка:** присутствуют модель/создание схемы, атомарная постановка события вместе с данными, запускаемый dispatcher, восстановление после сбоя и дедупликация; целевой тест действительно собирается и проходит. Полный pytest здесь не запускался, поэтому это статически установленный дефект состава, а не приведённый лог падения прогона.
 

@@ -44,7 +44,7 @@ def test_stale_entries_are_evicted():
     #«состарим» записи вручную (эквивалент простоя дольше IDLE_TTL)
     _age(throttle._K_PAIR, throttle.IDLE_TTL + 1)
     _age(throttle._K_IP, throttle.IDLE_TTL + 1)
-    pairs, ips, _ = throttle.gc_now()
+    pairs, ips, _ = throttle.gc_now_for_tests()
     assert pairs == 0 and ips == 0, "протухшие записи должны быть вытеснены"
 
 
@@ -57,7 +57,7 @@ def test_entries_with_fails_are_also_evicted():
     assert rec["fails"] > 0
     _age(throttle._K_PAIR, throttle.IDLE_TTL + 1)
     _age(throttle._K_IP, throttle.IDLE_TTL + 1)
-    assert throttle.gc_now()[0] == 0
+    assert throttle.gc_now_for_tests()[0] == 0
 
 
 def test_locked_entries_survive_gc():
@@ -67,7 +67,7 @@ def test_locked_entries_survive_gc():
     assert throttle.seconds_until_unlocked("198.51.100.5", "victim") > 0
     #даже «состаренные» по last, но заблокированные — остаются
     _age(throttle._K_PAIR, throttle.IDLE_TTL + 1)
-    throttle.gc_now()
+    throttle.gc_now_for_tests()
     assert throttle.seconds_until_unlocked("198.51.100.5", "victim") > 0
 
 

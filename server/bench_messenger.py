@@ -254,6 +254,8 @@ def run(profile: str, repeat: int, info: dict | None = None) -> dict:
     db = SessionLocal()
     student = db.query(User).filter(User.id == info["student_id"]).first()
     teacher = db.query(User).filter(User.id == info["teacher_id"]).first()
+    if student is None or teacher is None:
+        raise SystemExit("в базе замера нет студента или преподавателя из seed()")
 
     cases = [
         ("список чатов, студент", lambda: chats_router.list_chats(user=student, db=db)),

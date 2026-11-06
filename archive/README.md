@@ -25,6 +25,18 @@ OTA-бандл каталог не попадает, pytest его не соби
 | `schedule/store.py`, `overrides.py`, `conflicts.py`, `reminders.py` + их тесты в `tests/` | клиентский слой расписания прежнего Qt-экрана: кэш, правки, сверка накладок, задел напоминаний. Вызывающих в продукте не было — программа берёт расписание у локального сервера. Вместе с ними ушла ленивая подгрузка `store` из `schedule/__init__.py` |
 | `fragments/app_paths.py.txt`, `estimators.py.txt`, `voice_command.py.txt` (дописан) и `fragments/tests/` | `safe_app_dir`/`safe_app_file` (под удалённый `subjects.json`), `wilson_lower`/`laplace_rate` (частные случаи живых формул), `stt_context` (подсказка Whisper для голосовых команд, так и не подключённая) |
 
+**Доделка 05.11.2026** — то, на чём гейт `dead` оставался красным после 30.10:
+
+| что | откуда |
+|---|---|
+| `server/app/event_outbox.py` + `tests/test_event_outbox.py`, модель — `fragments/server/app/models.py.txt` | очередь событий (transactional outbox) под несколько процессов сервера — работа 1.1 (`docs/plans/PLAN-MULTIWORKER.md`), сама себя честно называла «НЕ ПОДКЛЮЧЁН». Таблица `event_outbox` на развёрнутых базах остаётся пустой |
+| `fragments/server/app/*.py.txt`, `fragments/server/tests/` | `gost.blind_index` (слепой индекс, задел), `vuln_watch.kev_ids`, `alarm.heartbeat` (отметку пишет `record_uptime`), `moderation.on_moderation_message` (прежний хук после commit), `shared_state.degraded` и `window_clear` (признак отдаёт `describe()`), `translate_service.engine_available` (импорт пакета на 252 МБ; доступность решает `status()`) и тесты двух последних |
+
+Сбросы состояния, которые зовут только тесты, не архивируются, а называются `*_for_tests`
+(шаблон в `[tool.vulture] ignore_names`): `canary.reset_seen_for_tests`,
+`reset_mine_for_tests`, `gif_service.invalidate_categories_cache_for_tests`,
+`throttle.gc_now_for_tests`.
+
 **Вернуть** — перенести файл (или кусок из `fragments/`) обратно, вернуть тесты из
 `tests/` и прогнать их: за время в архиве код не сопровождался, и окружение вокруг него
 могло уйти.

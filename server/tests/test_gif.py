@@ -44,9 +44,9 @@ def _klipy_key(monkeypatch):
     """Ключ настроен (иначе _get() даже не попробует сходить в сеть) — сама сеть
     подменяется отдельно в тестах, которым это нужно."""
     monkeypatch.setattr(config, "KLIPY_API_KEY", "test-key")
-    gif_service.invalidate_categories_cache()
+    gif_service.invalidate_categories_cache_for_tests()
     yield
-    gif_service.invalidate_categories_cache()
+    gif_service.invalidate_categories_cache_for_tests()
 
 
 def _fake_urlopen(payload):

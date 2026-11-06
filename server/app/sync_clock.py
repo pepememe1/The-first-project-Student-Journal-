@@ -43,6 +43,7 @@ in a Distributed System», 1978. Его вывод: в распределённ�
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
+from typing import cast
 
 #Версия ТЕКСТА триггеров. Поменял тело — подними: `ensure` снимет триггеры прежних
 #версий и поставит новые (`CREATE TRIGGER IF NOT EXISTS` старое тело не заменил бы).
@@ -117,11 +118,12 @@ def ensure(engine) -> dict:
 
     Возвращает {numbered, triggers} — сколько строк пронумеровано этим запуском и стоят
     ли триггеры (для журнала старта: «пронумеровано 0» на втором запуске и есть норма)."""
-    from sqlalchemy import inspect
+    from sqlalchemy import Table, inspect
     from .db import _ddl_ident
     from .models import SYNC_MODELS, SyncClock, SyncDelete
-    SyncClock.__table__.create(bind=engine, checkfirst=True)
-    SyncDelete.__table__.create(bind=engine, checkfirst=True)
+    #SQLAlchemy объявляет `__table__` общим FromClause; у модели это Table.
+    cast(Table, SyncClock.__table__).create(bind=engine, checkfirst=True)
+    cast(Table, SyncDelete.__table__).create(bind=engine, checkfirst=True)
     insp = inspect(engine)
     tables = set(insp.get_table_names())
     local = is_local_copy()
