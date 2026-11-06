@@ -27,5 +27,3 @@ export function readSource(relPath) {
 export function readText(url) {
   return readFileSync(url, 'utf8').replace(/\r\n/g, '\n')
 }
-
-export default { readSource, readText }

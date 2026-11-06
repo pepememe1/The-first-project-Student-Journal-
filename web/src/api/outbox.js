@@ -110,9 +110,6 @@ let inFlight = null            // { key, rev } — что именно сейч�
 //Настоящего id ещё нет, поэтому удаление ждёт его здесь.
 const deleteAfterCreate = new Set()
 
-/** Только для тестов: что сейчас в полёте. */
-export function _inFlight() { return inFlight }
-
 export const pendingCount = computed(() => pending.value.length)
 
 /** Похоже ли это на занятие, которого на сервере ещё нет. */

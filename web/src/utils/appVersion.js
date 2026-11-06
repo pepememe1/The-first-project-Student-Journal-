@@ -33,8 +33,8 @@
 import { isNativeApp } from '@/api/server'
 import { useLocaleStore } from '@/stores/locale'
 //Решения вынесены в чистый модуль — только его и можно проверить `node --test`.
-import { shouldReload, isChunkLoadError, chunkFailureAction, stampReloadDue, chunkReloadDue } from './buildFreshness'
-export { shouldReload, isChunkLoadError, chunkFailureAction }
+import { isChunkLoadError, stampReloadDue, chunkReloadDue } from './buildFreshness'
+export { isChunkLoadError }
 
 /** Метка текущей сборки. Подставляет Vite (см. build/buildStamp.js). */
 export const BUILD_STAMP = typeof __BUILD_STAMP__ === 'string' ? __BUILD_STAMP__ : ''

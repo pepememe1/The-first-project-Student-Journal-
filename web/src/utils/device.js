@@ -39,5 +39,3 @@ export function isHandheld() {
     return false
   }
 }
-
-export default { isHandheld }

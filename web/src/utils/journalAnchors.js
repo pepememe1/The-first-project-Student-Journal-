@@ -43,5 +43,3 @@ function hash36(text) {
 export function subjectAnchorId(subject) {
   return 'gb-subj-' + hash36(subject)
 }
-
-export default { subjectAnchorId }

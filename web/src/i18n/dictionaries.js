@@ -27,8 +27,6 @@ import ru from './ru.js'
 import en from './en.js'
 import zh from './zh.js'
 
-export { LOCALES, DEFAULT_LOCALE } from './locales.js'
-
 // Плоские ключи вида «раздел.элемент» — вложенность красивее в исходнике, но при поиске
 // по строке «где используется этот текст» плоский ключ находится грепом сразу.
 export const MESSAGES = { ru, en, zh }
