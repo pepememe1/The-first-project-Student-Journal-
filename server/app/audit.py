@@ -16,6 +16,7 @@ audit.py — Персистентный журнал значимых дейст
               action="grade.set", target=student_login, detail="ОП, урок 42")
 """
 import hashlib
+import re
 import time
 from datetime import datetime, timezone
 
@@ -51,6 +52,11 @@ from .models import AuditEvent
 #Взяли бы двоеточие — и `actor="a:b", action="c"` дало бы тот же слепок, что
 #`actor="a", action="b:c"`, то есть две разные записи с одинаковым хешем.
 _SEP = "\x1f"
+
+#Ссылка записи, у которой `log()` не смог прочитать голову. Не пустая: пустая ссылка законна
+#только у начала цепочки, а разрыв, неотличимый от начала, позволил бы подменить всё до него
+#неподписанными записями и погасить честный красный сигнал (аудит 07.11.2026).
+HEAD_UNREADABLE = "head-unreadable"
 
 #Порядок полей ЗАФИКСИРОВАН. Менять его нельзя: пересчёт старых записей перестанет
 #сходиться, и весь накопленный журнал разом станет «подделанным».
@@ -138,11 +144,12 @@ def log(db, request=None, *, actor="", role="", action="", target="",
         }
         #Голову читаем в СВОЁМ try: не прочиталась — запись всё равно обязана лечь.
         #Разрыв цепочки виден при проверке, а потерянное событие не видно никогда, и
-        #из двух зол журнал без одной связи лучше журнала без строки.
+        #из двух зол журнал без одной связи лучше журнала без строки. Ссылка — заглушка
+        #`HEAD_UNREADABLE`, а не пустая: пустая означает начало цепочки.
         try:
             prev = _head_hash(db)
         except Exception:
-            prev = ""
+            prev = HEAD_UNREADABLE
         db.add(AuditEvent(prev_hash=prev,
                           entry_hash=entry_digest(prev, values),
                           **values))
@@ -201,23 +208,42 @@ def verify_chain(db, limit: int = 0) -> dict:
         отсутствие гарантии, и называть их порчей — ложная тревога. А ложная тревога в
         системе безопасности хуже пропуска: сигнал, который «всегда красный»,
         перестают читать;
-      • `broken` — хеш не сошёлся либо связь с предыдущей записью потеряна.
+      • `broken` — хеш не сошёлся, связь с предыдущей записью потеряна или запись без
+        хеша стоит после подписанных.
     """
     q = db.query(AuditEvent).order_by(AuditEvent.id.asc())
     rows = q.all()
     if limit and limit > 0:
         rows = rows[-int(limit):]
+    return _verify_rows(rows)
 
+
+def _verify_rows(rows) -> dict:
+    """Пересчёт цепочки по готовой выборке. Один на `verify_chain` и `check_checkpoint`.
+
+    Запись без хеша законна только ДО первой подписанной: с 01.09.2026 `log()` подписывает
+    каждую, а первая подписанная ссылается на пустую голову. Иначе подписанную запись
+    можно было бы подменить неподписанной, и проверка связи на ней просто отключалась бы
+    (аудит 07.11.2026).
+    """
     checked = 0
     legacy = 0
     problems = []
     prev_hash = None            #None = ещё не знаем, с чем связывать (начало выборки)
+    after_unsigned = False      #предыдущая запись выборки — без хеша
 
     for r in rows:
         stored = (r.entry_hash or "")
         if not stored:
             legacy += 1
+            if checked:
+                problems.append({
+                    "id": r.id, "ts": r.ts, "actor": r.actor, "action": r.action,
+                    "why": "запись без подписи после подписанных — подписанную подменили "
+                           "или вставили неподписанную",
+                })
             prev_hash = None    #обрываем ожидание: унаследованная запись ничего не подписывает
+            after_unsigned = True
             continue
 
         values = {name: getattr(r, name, "") for name in _HASHED_FIELDS}
@@ -227,14 +253,27 @@ def verify_chain(db, limit: int = 0) -> dict:
                 "id": r.id, "ts": r.ts, "actor": r.actor, "action": r.action,
                 "why": "содержимое записи не сходится с её же хешем — запись изменили",
             })
+        elif r.prev_hash == HEAD_UNREADABLE and (prev_hash is not None or after_unsigned):
+            problems.append({
+                "id": r.id, "ts": r.ts, "actor": r.actor, "action": r.action,
+                "why": "при записи не удалось прочитать голову цепочки — разрыв от сбоя, а не "
+                       "обязательно подделка; смотрите журнал приложения за это время",
+            })
         elif prev_hash is not None and (r.prev_hash or "") != prev_hash:
             problems.append({
                 "id": r.id, "ts": r.ts, "actor": r.actor, "action": r.action,
                 "why": "разрыв связи с предыдущей записью — между ними что-то удалили "
                        "или вставили",
             })
+        elif after_unsigned and (r.prev_hash or ""):
+            problems.append({
+                "id": r.id, "ts": r.ts, "actor": r.actor, "action": r.action,
+                "why": "запись ссылается на подписанную предшественницу, а перед ней стоит "
+                       "запись без подписи — предшественницу подменили",
+            })
         checked += 1
         prev_hash = stored
+        after_unsigned = False
 
     return {
         "status": "broken" if problems else ("legacy" if legacy and not checked else "ok"),
@@ -276,6 +315,59 @@ def checkpoint(db) -> dict:
         "short": "AUDIT %s n=%d head=%s" % (
             datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), total, head[:16]),
     }
+
+
+#Строка точки так, как её печатает `checkpoint()["short"]`; вместо 16 знаков головы годится
+#и полный хеш.
+_CHECKPOINT_RE = re.compile(r"\bn=(\d+)\b.*?\bhead=([0-9a-f]{16,64})\b", re.S)
+
+
+def check_checkpoint(db, line: str) -> dict:
+    """Сверить журнал с контрольной точкой, снятой раньше и сохранённой вне этой машины.
+
+    Точка говорит: «в журнале было n записей, последняя — с отпечатком H». Журнал с ней
+    сходится, если запись с отпечатком H в нём есть, стоит n-й по счёту и цепочка до неё
+    цела. Переписавший журнал до точки обязан пересчитать хеши, и записи с прежним
+    отпечатком в нём уже не будет — то, чего одна цепочка не ловит
+    (`test_a_fully_rewritten_tail_still_verifies`). Подмена подписанных записей
+    неподписанными тоже не проходит (`_verify_rows`). Чего точка не охраняет: записи после
+    неё (для них нужна следующая) и содержимое записей, сделанных до 01.09.2026, — у них
+    хеша нет вовсе, ловится только их удаление и вставка. Уборка по срокам журнал не трогает
+    (`retention.py`), поэтому номер записи стабилен.
+    """
+    m = _CHECKPOINT_RE.search(line or "")
+    if not m:
+        return {"status": "bad_line",
+                "why": "в строке нет n=… и head=… — это не контрольная точка журнала"}
+    expected_n, head = int(m.group(1)), m.group(2)
+    out: dict = {"expected_n": expected_n, "head": head}
+    hits = (db.query(AuditEvent)
+              .filter(AuditEvent.entry_hash.like(head + "%"))
+              .order_by(AuditEvent.id.asc())
+              .limit(2)
+              .all())
+    if not hits:
+        return {**out, "status": "mismatch",
+                "why": "записи с этим отпечатком в журнале нет: журнал до точки переписали "
+                       "или точка снята с другой базы"}
+    if len(hits) > 1:
+        return {**out, "status": "mismatch",
+                "why": "этому началу отпечатка отвечают несколько записей — сверьте полным "
+                       "хешем головы"}
+    rows = (db.query(AuditEvent)
+              .filter(AuditEvent.id <= hits[0].id)
+              .order_by(AuditEvent.id.asc())
+              .all())
+    chain = _verify_rows(rows)
+    out.update(position=len(rows), found_id=hits[0].id, chain=chain,
+               after=db.query(AuditEvent).filter(AuditEvent.id > hits[0].id).count())
+    if len(rows) != expected_n:
+        return {**out, "status": "mismatch",
+                "why": "до точки записей %d, а при снятии было %d: записи удалили или вставили"
+                       % (len(rows), expected_n)}
+    if chain["status"] == "broken":
+        return {**out, "status": "mismatch", "why": "цепочка до точки не сходится"}
+    return {**out, "status": "ok", "why": ""}
 
 
 def recent(db, limit=200, action=None, actor=None):

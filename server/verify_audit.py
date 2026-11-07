@@ -6,6 +6,7 @@ verify_audit.py — полная проверка целостности жур�
     python verify_audit.py                    # пересчитать журнал целиком
     python verify_audit.py --limit 5000       # только хвост (быстро)
     python verify_audit.py --checkpoint       # напечатать контрольную точку и выйти
+    python verify_audit.py --against "AUDIT … n=… head=…"   # сверить с сохранённой точкой
 
 ━━ ЗАЧЕМ ОТДЕЛЬНЫЙ СКРИПТ, ЕСЛИ ЕСТЬ РУЧКА В АДМИНКЕ ━━
 Две разные работы, и путать их нельзя:
@@ -26,7 +27,8 @@ verify_audit.py — полная проверка целостности жур�
 может пересчитать хвост целиком и получить журнал, сходящийся сам с собой. Отличить его
 от настоящего можно ровно одним способом: сверить контрольную точку с той, что была
 записана РАНЬШЕ и ВНЕ этой машины. Поэтому `--checkpoint` печатает короткую строку,
-пригодную к переписыванию рукой, — её кладут в резервную копию и в акт проверки.
+пригодную к переписыванию рукой, — её кладут в резервную копию и в акт проверки, а
+`--against` сверяет с ней журнал (`audit.check_checkpoint`).
 """
 import argparse
 import os
@@ -41,6 +43,8 @@ def main() -> int:
                     help="проверить только N последних записей (0 = весь журнал)")
     ap.add_argument("--checkpoint", action="store_true",
                     help="только напечатать контрольную точку, не пересчитывать")
+    ap.add_argument("--against", metavar="СТРОКА", default="",
+                    help="сверить журнал с контрольной точкой, сохранённой раньше вне сервера")
     args = ap.parse_args()
 
     from app import audit
@@ -48,6 +52,8 @@ def main() -> int:
 
     db = SessionLocal()
     try:
+        if args.against:
+            return _report_against(audit.check_checkpoint(db, args.against))
         point = audit.checkpoint(db)
         if args.checkpoint:
             print(point["short"])
@@ -107,6 +113,30 @@ def main() -> int:
         return 1
     finally:
         db.close()
+
+
+def _report_against(res: dict) -> int:
+    """Напечатать итог сверки с точкой. 0 — сходится, 1 — нет, 2 — строка не та."""
+    if res["status"] == "bad_line":
+        print(res["why"])
+        return 2
+    if res["status"] == "ok":
+        print("ЖУРНАЛ СХОДИТСЯ С КОНТРОЛЬНОЙ ТОЧКОЙ.")
+        print()
+        print("Запись №%d — та же, что при снятии точки, цепочка до неё цела." % res["position"])
+        print("Записи после точки (%d) эта точка не охраняет — для них нужна следующая."
+              % res["after"])
+        return 0
+    print("🔴 ЖУРНАЛ НЕ СХОДИТСЯ С КОНТРОЛЬНОЙ ТОЧКОЙ.")
+    print()
+    print(res["why"])
+    for p in (res.get("chain") or {}).get("problems", []):
+        print("  запись #%s  %s  %s / %s" % (p["id"], p["ts"], p["actor"], p["action"]))
+        print("      %s" % p["why"])
+    print()
+    print("ЧТО ДЕЛАТЬ. Не «чинить» журнал: снимите копию базы и сверьте её с копиями, снятыми")
+    print("до даты точки, — расхождение покажет, какие записи переписали.")
+    return 1
 
 
 if __name__ == "__main__":

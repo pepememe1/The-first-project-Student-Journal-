@@ -33,6 +33,16 @@ def _write(db, n=3, actor="teacher1", action="grade.set"):
                   target="stud%d" % i, detail="урок %d" % i)
 
 
+def _rewrite(rows, prev=""):
+    """Подделка так, как её сделал бы владелец базы: правка записей и пересчёт их хешей."""
+    for r in rows:
+        r.actor = "переписано"
+        values = {name: getattr(r, name, "") for name in audit._HASHED_FIELDS}
+        r.prev_hash = prev
+        r.entry_hash = audit.entry_digest(prev, values)
+        prev = r.entry_hash
+
+
 @pytest.fixture()
 def clean_db():
     """Прямая сессия к пустой базе.
@@ -157,6 +167,8 @@ def test_audit_still_writes_when_the_head_is_unreadable(clean_db, monkeypatch):
                         lambda db: (_ for _ in ()).throw(RuntimeError("база недоступна")))
     audit.log(clean_db, actor="teacher1", role="teacher", action="grade.set")
     assert clean_db.query(AuditEvent).count() == 1, "событие потеряно из-за сбоя цепочки"
+    assert clean_db.query(AuditEvent).one().prev_hash == audit.HEAD_UNREADABLE, (
+        "разрыв записан пустой ссылкой — его не отличить от начала цепочки")
 
 
 # ────────────────────────────── обратный ход ──────────────────────────────
@@ -254,21 +266,165 @@ def test_a_fully_rewritten_tail_still_verifies(clean_db):
     только контрольная точка, сохранённая вне этой машины (ASVS V16.4.3, не сделано).
     """
     _write(clean_db, 4)
-    rows = clean_db.query(AuditEvent).order_by(AuditEvent.id.asc()).all()
-    for r in rows:
-        r.actor = "переписано"
-    prev = ""
-    for r in rows:
-        values = {name: getattr(r, name, "") for name in audit._HASHED_FIELDS}
-        r.prev_hash = prev
-        r.entry_hash = audit.entry_digest(prev, values)
-        prev = r.entry_hash
+    _rewrite(clean_db.query(AuditEvent).order_by(AuditEvent.id.asc()).all())
     clean_db.commit()
 
     report = audit.verify_chain(clean_db)
     assert report["status"] == "ok", (
         "этот тест обязан быть ЗЕЛЁНЫМ: он фиксирует известную границу механизма, а не "
         "дефект")
+
+
+# ─────────────── сверка с контрольной точкой, снятой вне машины (07.11.2026) ───────────────
+#
+# Против переписанного хвоста цепочка бессильна (тест выше), а точка — нет: переписавший
+# журнал до точки пересчитал хеши, и записи с прежним отпечатком в нём больше нет.
+
+def _rows(db):
+    return db.query(AuditEvent).order_by(AuditEvent.id.asc()).all()
+
+
+def test_journal_matches_its_checkpoint_after_new_writes(clean_db):
+    """Нетронутый журнал сходится с точкой, сколько бы записей ни добавилось после неё."""
+    _write(clean_db, 3)
+    point = audit.checkpoint(clean_db)["short"]
+    _write(clean_db, 2)
+    res = audit.check_checkpoint(clean_db, point)
+    assert res["status"] == "ok", res
+    assert res["position"] == 3 and res["after"] == 2
+
+
+def test_rewritten_journal_fails_the_checkpoint(clean_db):
+    """Ради этого точка и снимается: переписанный журнал, который сходится сам с собой.
+
+    Правка второй записи и пересчёт всего после неё — цепочка цела, сверка с точкой нет.
+    """
+    _write(clean_db, 4)
+    point = audit.checkpoint(clean_db)["short"]
+    rows = _rows(clean_db)
+    _rewrite(rows[1:], prev=rows[0].entry_hash)
+    clean_db.commit()
+
+    assert audit.verify_chain(clean_db)["status"] == "ok", "подделка обязана сходиться сама"
+    res = audit.check_checkpoint(clean_db, point)
+    assert res["status"] == "mismatch", "переписанный журнал прошёл сверку с точкой"
+
+
+def test_deletion_the_chain_cannot_see_fails_the_checkpoint(clean_db):
+    """Удаление, невидимое цепочке: первая запись журнала и записи без подписи.
+
+    Первой записи не с чем связываться, у унаследованных (до 01.09.2026) хеша нет вовсе,
+    поэтому без них цепочка сходится. Голова на месте — но она уже не n-я по счёту.
+    """
+    clean_db.add(AuditEvent(created_ts=1, ts="2026-01-01T00:00:00+00:00",
+                            actor="old", action="login.ok", entry_hash="", prev_hash=""))
+    clean_db.commit()
+    _write(clean_db, 3)
+    point = audit.checkpoint(clean_db)["short"]
+    rows = _rows(clean_db)
+    clean_db.delete(rows[0])            #унаследованная
+    clean_db.delete(rows[1])            #первая подписанная
+    clean_db.commit()
+
+    assert audit.verify_chain(clean_db)["status"] == "ok", "цепочка такое удаление не видит"
+    res = audit.check_checkpoint(clean_db, point)
+    assert res["status"] == "mismatch", res
+    assert res["position"] == 2 and res["expected_n"] == 4
+
+
+def test_signed_rows_replaced_by_unsigned_fail(clean_db):
+    """Подмена подписанных записей «старыми», без хеша (аудит 07.11.2026).
+
+    Запись без хеша выключала проверку связи у следующей, поэтому четыре подписанные
+    записи можно было заменить подделкой без подписи: счёт тот же, голова на месте, и
+    журнал проходил и цепочку, и сверку с точкой.
+    """
+    _write(clean_db, 5)
+    point = audit.checkpoint(clean_db)["short"]
+    for r in _rows(clean_db)[:4]:
+        r.actor, r.entry_hash, r.prev_hash = "подделка", "", ""
+    clean_db.commit()
+
+    assert audit.verify_chain(clean_db)["status"] == "broken", "подмена прошла цепочку"
+    assert audit.check_checkpoint(clean_db, point)["status"] == "mismatch"
+
+
+def test_a_gap_cannot_be_passed_off_as_the_chain_start(clean_db, monkeypatch):
+    """Разрыв от сбоя чтения головы не выдать за начало цепочки (аудит 07.11.2026).
+
+    Пятая запись легла без головы — журнал честно красный. Подделка всего до неё в записи
+    без подписи сделала бы разрыв похожим на законный переход «старые → подписанные», и
+    красный сигнал погас бы вместе с уликами.
+    """
+    _write(clean_db, 4)
+    real_head = audit._head_hash
+    monkeypatch.setattr(audit, "_head_hash",
+                        lambda db: (_ for _ in ()).throw(RuntimeError("база недоступна")))
+    _write(clean_db, 1)
+    monkeypatch.setattr(audit, "_head_hash", real_head)
+    _write(clean_db, 2)
+    report = audit.verify_chain(clean_db)
+    assert report["status"] == "broken", "разрыв не виден"
+    assert "голову" in report["problems"][0]["why"], "сбой назван подделкой"
+    point = audit.checkpoint(clean_db)["short"]
+
+    for r in _rows(clean_db)[:4]:
+        r.actor, r.entry_hash, r.prev_hash = "подделка", "", ""
+    clean_db.commit()
+
+    assert audit.verify_chain(clean_db)["status"] == "broken", "красный сигнал погас"
+    assert audit.check_checkpoint(clean_db, point)["status"] == "mismatch"
+
+
+def test_unsigned_row_after_signed_is_tampering(clean_db):
+    """После первой подписанной записи неподписанных быть не может: `log()` подписывает все."""
+    _write(clean_db, 3)
+    rows = _rows(clean_db)
+    rows[1].entry_hash = ""
+    clean_db.commit()
+
+    report = audit.verify_chain(clean_db)
+    assert report["status"] == "broken", report
+    assert report["problems"][0]["id"] == rows[1].id
+
+
+def test_records_after_the_point_are_not_guarded_by_it(clean_db):
+    """Честная граница: записи после точки она не охраняет — для них нужна следующая."""
+    _write(clean_db, 3)
+    point = audit.checkpoint(clean_db)["short"]
+    _write(clean_db, 2)
+    rows = _rows(clean_db)
+    _rewrite(rows[3:], prev=rows[2].entry_hash)
+    clean_db.commit()
+
+    assert audit.check_checkpoint(clean_db, point)["status"] == "ok"
+
+
+def test_checkpoint_line_forms(clean_db):
+    """Полный хеш головы годится вместо 16 знаков; строка без n и head — не точка."""
+    _write(clean_db, 2)
+    cp = audit.checkpoint(clean_db)
+    full = "n=%d head=%s" % (cp["entries"], cp["head"])
+    assert audit.check_checkpoint(clean_db, full)["status"] == "ok"
+    for junk in ("", "привет", "AUDIT n=2", "AUDIT n=2 head=xyz", "head=%s" % cp["head"]):
+        assert audit.check_checkpoint(clean_db, junk)["status"] == "bad_line", junk
+
+
+def test_verify_audit_cli_checks_against_a_saved_point(clean_db, monkeypatch, capsys):
+    """Дверь к сверке — `server/verify_audit.py --against`, и она зовёт именно её."""
+    import sys
+    import verify_audit
+
+    _write(clean_db, 3)
+    point = audit.checkpoint(clean_db)["short"]
+    monkeypatch.setattr(sys, "argv", ["verify_audit.py", "--against", point])
+    assert verify_audit.main() == 0
+    assert "ЖУРНАЛ СХОДИТСЯ С КОНТРОЛЬНОЙ ТОЧКОЙ" in capsys.readouterr().out
+
+    _rewrite(_rows(clean_db))
+    clean_db.commit()
+    assert verify_audit.main() == 1
+    assert "НЕ СХОДИТСЯ" in capsys.readouterr().out
 
 
 # ───────────────────── ручка администратора (есть ли вызывающий) ─────────────────────
