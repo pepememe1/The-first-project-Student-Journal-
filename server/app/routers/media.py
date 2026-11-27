@@ -71,6 +71,8 @@ def avatar(request: Request, k: str = "", i: str = "", v: str = "", s: str = "",
 #Гифка Klipy с CDN неизменна по адресу (в пути — идентификатор файла), поэтому год и
 #immutable: браузер не переспрашивает её вовсе. Личного в ней нет — `public`.
 _KLIPY_CACHE = "public, max-age=31536000, immutable"
+#Файла нет на CDN — сутки, как и на сервере (`klipy_media.GONE_TTL_S`).
+_KLIPY_GONE = "public, max-age=86400"
 
 
 @router.get(klipy_media.PREFIX + "{path:path}")
@@ -86,11 +88,16 @@ def klipy(path: str, request: Request):
         return _gone()
     f = klipy_media.cached(path)
     if f is None:
+        #Файла на CDN нет (404 или заглушка Klipy) — браузер тоже может сутки не спрашивать.
+        if klipy_media.gone(path):
+            return Response(status_code=404, headers={"Cache-Control": _KLIPY_GONE})
         if not klipy_media.miss_allowed(throttle.client_ip(request)):
             return Response(status_code=429,
                             headers={"Cache-Control": "no-store", "Retry-After": "60"})
         f = klipy_media.fetch(path)
         if f is None:
+            if klipy_media.gone(path):
+                return Response(status_code=404, headers={"Cache-Control": _KLIPY_GONE})
             return _gone()
         if klipy_media.sweep_due():
             _sweep_klipy_cache()

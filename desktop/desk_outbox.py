@@ -61,6 +61,7 @@ import threading
 import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 import log
 
@@ -444,7 +445,7 @@ def resolve(seq: int, login: str, action: str) -> dict:
             return {"ok": True, "flush": True}
         if action in ("keep_server", "dismiss"):
             _exec(c, "DELETE FROM desk_outbox WHERE seq = :s", s=seq)
-            _set_state(c, "rebuild_mirror", "1")
+            _save_rebuild_request(c)
             return {"ok": True, "rebuild": True}
     return {"ok": False, "detail": f"Неизвестное действие: {action}"}
 
@@ -454,17 +455,31 @@ def _set_state(conn, key: str, value: str) -> None:
                    ON CONFLICT(key) DO UPDATE SET value = excluded.value""", k=key, v=value)
 
 
-def take_rebuild_request() -> bool:
-    """Просил ли кто-то полной сверки зеркала (после отказа от своей правки). Сбрасывает."""
+def peek_rebuild_request() -> str | None:
+    """Вернуть идентификатор просьбы, не снимая её. Старое значение «1» тоже читается."""
     try:
         with _tx() as c:
             rows = _rows(c, "SELECT value FROM desk_state WHERE key = 'rebuild_mirror'")
-            if rows and rows[0]["value"] == "1":
-                _set_state(c, "rebuild_mirror", "")
-                return True
+            if rows and rows[0]["value"]:
+                return rows[0]["value"]
     except Exception as e:      # noqa: BLE001
         _LOG.warning(f"[outbox] признак сверки не прочитался: {e}")
-    return False
+    return None
+
+
+def clear_rebuild_request(token: str) -> None:
+    """Снять обработанную просьбу, не затрагивая более новую."""
+    try:
+        with _tx() as c:
+            _exec(c, "UPDATE desk_state SET value = '' WHERE key = 'rebuild_mirror' "
+                  "AND value = :v", v=token)
+    except Exception as e:      # noqa: BLE001
+        _LOG.warning(f"[outbox] признак сверки не снялся: {e}")
+
+
+def _save_rebuild_request(conn) -> None:
+    """Записать новую просьбу внутри уже открытой транзакции."""
+    _set_state(conn, "rebuild_mirror", uuid4().hex)
 
 
 # ── карантин восстановления ──────────────────────────────────────────────────────────
@@ -610,7 +625,7 @@ def request_rebuild() -> None:
     """Попросить полной сверки зеркала (не удалась сейчас — повторится)."""
     try:
         with _tx() as c:
-            _set_state(c, "rebuild_mirror", "1")
+            _save_rebuild_request(c)
     except Exception as e:      # noqa: BLE001
         _LOG.warning(f"[outbox] признак сверки не записался: {e}")
 

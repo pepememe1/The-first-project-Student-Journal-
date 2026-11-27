@@ -184,6 +184,7 @@ def details() -> dict:
     if vw:
         ours = [v for v in vw.get("kev_week") or [] if v.get("ours")]
         out["gb-vulnwatch"] = {
+            "ok": not bool(vw.get("errors")),
             "holes": len(vw.get("python") or []), "errors": len(vw.get("errors") or []),
             "kev_ours": len(ours),
             "kev_hit": sum(1 for v in ours if v.get("verdict") in ("exposed", "nofix"))}

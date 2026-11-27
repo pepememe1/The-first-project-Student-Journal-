@@ -1,0 +1,14 @@
+[Unit]
+Description=GradeBookAI external availability probe
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+LoadCredential=heartbeat.curl:/etc/gradebook/heartbeat.curl
+ExecStart=/bin/bash /usr/local/lib/gradebook/gb-health-probe.sh
+TimeoutStartSec=30
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes

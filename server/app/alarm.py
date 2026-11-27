@@ -197,11 +197,18 @@ def availability(now: float, days: int = 30, st: dict | None = None) -> dict:
     days_in = {k: v for k, v in up.items() if k >= since}
     ok = sum(v.get("ok", 0) for v in days_in.values())
     fail = sum(v.get("fail", 0) for v in days_in.values())
+    planned = sum(v.get("planned", 0) for v in days_in.values())
+    captured = ok + fail + planned
     if not ok + fail:
         return {"known": False}
+    first_day = min(days_in)
+    start = datetime.strptime(first_day, "%Y-%m-%d").replace(
+        tzinfo=college_clock.TZ).timestamp()
+    expected = max(0, int((now - start) // 60) + 1)
     return {"known": True, "pct": 100.0 * ok / (ok + fail), "down_min": fail,
-            "planned_min": sum(v.get("planned", 0) for v in days_in.values()),
-            "since": min(days_in), "days": len(days_in)}
+            "planned_min": planned,
+            "captured_min": captured, "missing_min": max(0, expected - captured),
+            "expected_min": expected, "since": first_day, "days": len(days_in)}
 
 
 def summary(now: float, hours: float = 24) -> dict:

@@ -35,6 +35,19 @@ def test_offset_is_ulan_ude():
     assert college_clock.TZ.utcoffset(None) == timedelta(hours=8)
 
 
+@pytest.mark.parametrize("hour,minute,allowed", [
+    (7, 29, True), (7, 30, False), (8, 30, False),
+    (18, 29, False), (18, 30, True),
+])
+def test_maintenance_window_on_saturday(hour, minute, allowed):
+    irkutsk = datetime(2026, 11, 28, hour, minute, tzinfo=college_clock.TZ)
+    assert college_clock.can_start_maintenance(irkutsk.astimezone(timezone.utc)) is allowed
+
+
+def test_sunday_maintenance_is_allowed():
+    assert college_clock.can_start_maintenance(datetime(2026, 11, 29, 12, 0))
+
+
 @pytest.mark.parametrize("utc, day", [
     (datetime(2026, 10, 15, 15, 59, 59, tzinfo=timezone.utc), date(2026, 10, 15)),
     (datetime(2026, 10, 15, 16, 0, 0, tzinfo=timezone.utc), date(2026, 10, 16)),

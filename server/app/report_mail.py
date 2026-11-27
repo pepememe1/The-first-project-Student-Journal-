@@ -581,8 +581,9 @@ def _uptime_row(av: dict) -> str:
     since = "" if av.get("days", 0) >= 30 else " (с %s.%s)" % (av["since"][8:10],
                                                              av["since"][5:7])
     return _status_row("📈 Доступность за 30 дней%s" % since,
-                       "%s %% · простой %d мин" % (("%.2f" % pct).replace(".", ","),
-                                                   av.get("down_min", 0)),
+                       "%s %% · простой %d мин · без наблюдения %d мин" % (
+                           ("%.2f" % pct).replace(".", ","), av.get("down_min", 0),
+                           av.get("missing_min", 0)),
                        "ok" if pct >= 99.5 else ("warn" if pct >= 98 else "bad"))
 
 

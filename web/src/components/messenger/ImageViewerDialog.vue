@@ -18,7 +18,7 @@ import { ref, computed, onBeforeUnmount } from 'vue'
 import { messengerApi } from '@/api/endpoints'
 import { useLocaleStore } from '@/stores/locale'
 import { useToast } from '@/composables/useToast'
-import { gifStillSrc, isKlipyUrl, mediaSrc } from '@/utils/mediaSrc'
+import { isKlipyUrl, mediaSrc } from '@/utils/mediaSrc'
 import GbIcon from '@/components/ui/GbIcon.vue'
 import ForwardPicker from '@/components/messenger/ForwardPicker.vue'
 
@@ -37,11 +37,8 @@ const menuOpen = ref(false)
 const sharing = ref(false)
 const busy = ref(false)
 const failed = ref(false)
-const stillFailed = ref(false)
 
 const shown = computed(() => mediaSrc(props.value))
-//Гифка не открылась (Klipy недоступен) — первый кадр, как у аватарки (`Avatar.vue`).
-const still = computed(() => gifStillSrc(props.value))
 
 function closeMenu(e) {
   if (!e?.target?.closest?.('[data-viewer-menu]')) menuOpen.value = false
@@ -160,13 +157,9 @@ function askDelete() {
     <div class="flex min-h-0 flex-1 items-center justify-center overflow-auto overscroll-contain p-4"
          @click.self="emit('close')">
       <div class="relative">
-        <img v-if="still && !stillFailed" :src="still" alt="" aria-hidden="true"
-             class="absolute inset-0 size-full rounded-lg object-contain" @error="stillFailed = true" />
         <img v-if="!failed" :src="shown" :alt="title"
              class="relative max-h-[80dvh] max-w-[min(92vw,900px)] rounded-lg object-contain"
              @error="failed = true" />
-        <img v-else-if="still && !stillFailed" :src="still" :alt="title"
-             class="relative max-h-[80dvh] max-w-[min(92vw,900px)] rounded-lg object-contain" />
         <p v-else class="text-sm text-white/70">{{ loc.t('imageViewer.loadFailed', 'Картинка не загрузилась') }}</p>
       </div>
     </div>

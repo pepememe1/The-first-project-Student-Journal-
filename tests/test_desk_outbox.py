@@ -116,9 +116,16 @@ def test_keep_server_drops_the_edit_and_asks_for_a_full_resync(outbox):
     _flush(outbox, _Server((409, {"detail": {"code": "conflict", "server": {}}})))
     assert outbox.resolve(a, "t1", "keep_server")["ok"]
     assert outbox.counts("t1")["conflicts"] == 0
-    assert outbox.take_rebuild_request() is True, (
+    token = outbox.peek_rebuild_request()
+    assert token, (
         "копия осталась бы с отвергнутым значением: зеркало его уже не перезапишет")
-    assert outbox.take_rebuild_request() is False, "просьба сверки — одноразовая"
+    outbox.request_rebuild()
+    new_token = outbox.peek_rebuild_request()
+    assert new_token and new_token != token
+    outbox.clear_rebuild_request(token)
+    assert outbox.peek_rebuild_request() == new_token
+    outbox.clear_rebuild_request(new_token)
+    assert outbox.peek_rebuild_request() is None
 
 
 def test_rejection_is_kept_visible_and_does_not_stop_the_rest(outbox):

@@ -164,6 +164,15 @@ _security._SHA_ITERS = 1_000
 import app.main as _main
 _main.WARM_SCHEDULE_ON_START = False
 
+
+@pytest.fixture(autouse=True)
+def no_login_schedule_warmup(monkeypatch):
+    #Вход преподавателя тоже запускает прогрев. Сценарии расписания подменяют свой портал
+    #и по-прежнему могут прямо проверять schedule_web.warm().
+    from app.routers import auth
+
+    monkeypatch.setattr(auth, "warm_schedule", lambda: None)
+
 # 🔥 СХЕМА НУЖНА УЖЕ ПРИ СБОРКЕ ТЕСТОВ, А НЕ ТОЛЬКО В ФИКСТУРЕ `client` (21.09.2026).
 # Часть модулей читает базу при импорте: берёт текущий термин из продукта
 # (`YEAR, SEM = _current_term()`). Таблицы же заводила только фикстура — то есть ПОСЛЕ

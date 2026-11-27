@@ -40,7 +40,7 @@ import GifPicker from '@/components/messenger/GifPicker.vue'
 import ReportUserDialog from '@/components/messenger/ReportUserDialog.vue'
 import StampEgg from '@/components/easter/StampEgg.vue'
 import { useToast } from '@/composables/useToast'
-import { gifPosterSrc, gifStillSrc, gifVideoSrc, mediaSrc, playMuted } from '@/utils/mediaSrc'
+import { mediaSrc } from '@/utils/mediaSrc'
 import GbIcon from '@/components/ui/GbIcon.vue'
 
 const props = defineProps({
@@ -141,21 +141,14 @@ const metaLine = computed(() => {
 // красит подложку значка роли и участвует в оформлении имени — гифка ложится только на
 // верхнюю полосу. Поэтому «убрать баннер» возвращает цвет, а не оставляет пустоту.
 const bannerUrl = computed(() => shown.value.profile_banner || '')
-//Гифка-баннер — роликом MP4 с первым кадром сразу, как аватарка (utils/mediaSrc.js).
-const bannerVideo = computed(() => gifVideoSrc(bannerUrl.value))
-const bannerVideoFailed = ref(false)
-//Первый кадр — подложка, как у аватарки (`Avatar.vue`, 27.10.2026): Klipy недоступен —
-//на баннере остаётся кадр гифки; не открылся и кадр — цвет профиля, а не пустая полоса.
-const bannerStill = computed(() => gifStillSrc(bannerUrl.value))
-const bannerStillFailed = ref(false)
-const bannerGifFailed = ref(false)
-const bannerShown = computed(() => !!bannerUrl.value && (
-  (!!bannerStill.value && !bannerStillFailed.value)
-  || (!!bannerVideo.value && !bannerVideoFailed.value) || !bannerGifFailed.value))
+//Гифка-баннер проявляется, когда загружена целиком, как аватарка (`Avatar.vue`): до тех
+//пор и при отказе — цвет профиля, а не обрезанная по строкам картинка или пустая полоса.
+const bannerLoaded = ref(false)
+const bannerFailed = ref(false)
+const bannerShown = computed(() => !!bannerUrl.value && bannerLoaded.value && !bannerFailed.value)
 watch(bannerUrl, () => {
-  bannerVideoFailed.value = false
-  bannerStillFailed.value = false
-  bannerGifFailed.value = false
+  bannerLoaded.value = false
+  bannerFailed.value = false
 })
 
 // Фуллскрин-просмотр аватарки/баннера ЧУЖОГО профиля по клику (Влад): полноценный файл
@@ -430,16 +423,10 @@ async function sendMessage() {
          :class="editable ? 'cursor-pointer' : ''"
          :style="bannerShown ? undefined : { background: plate }"
          @click="editable && (gifPickerFor = 'banner')">
-      <img v-if="bannerStill && !bannerStillFailed" :src="bannerStill" alt="" decoding="async"
-           class="absolute inset-0 size-full object-cover" :class="{ 'cursor-zoom-in': !editable }"
-           @error="bannerStillFailed = true" @click="!editable && (lightbox = bannerUrl)" />
-      <video v-if="bannerVideo && !bannerVideoFailed" :src="bannerVideo" :poster="gifPosterSrc(bannerUrl)"
-             autoplay muted loop playsinline disablepictureinpicture aria-hidden="true"
-             class="relative size-full object-cover" :class="{ 'cursor-zoom-in': !editable }"
-             @canplay="playMuted" @error="bannerVideoFailed = true" @click="!editable && (lightbox = bannerUrl)" />
-      <img v-else-if="bannerUrl && !bannerGifFailed" :src="mediaSrc(bannerUrl)" alt="" class="relative size-full object-cover"
-           :class="{ 'cursor-zoom-in': !editable }"
-           @error="bannerGifFailed = true" @click="!editable && (lightbox = bannerUrl)" />
+      <img v-if="bannerUrl && !bannerFailed" :src="mediaSrc(bannerUrl)" alt="" decoding="async"
+           class="absolute inset-0 size-full object-cover"
+           :class="[bannerShown ? '' : 'opacity-0', { 'cursor-zoom-in': !editable }]"
+           @load="bannerLoaded = true" @error="bannerFailed = true" @click="!editable && (lightbox = bannerUrl)" />
       <!-- Карандаш виден ВСЕГДА, а не только при наведении: на телефоне наведения не
            существует вовсе, и подсказка «здесь можно поменять» иначе не появилась бы
            никогда. При наведении просто становится заметнее. -->

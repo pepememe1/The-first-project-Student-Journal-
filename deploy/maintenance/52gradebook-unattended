@@ -26,13 +26,8 @@ Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
 Unattended-Upgrade::Remove-New-Unused-Dependencies "true";
 Unattended-Upgrade::Remove-Unused-Dependencies "true";
 
-// Перезагрузка, если обновление её требует (ядро, libc), — сразу после установки.
-// Время задаёт таймер apt-daily-upgrade (02:00 по Иркутску, см. drop-in), а не строка
-// часов здесь: Automatic-Reboot-Time читается по зоне машины, а машина живёт по Москве.
-// Перезагрузка 14.10.2026 заняла 45 секунд, служба и Caddy поднялись сами.
-Unattended-Upgrade::Automatic-Reboot "true";
-Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
-Unattended-Upgrade::Automatic-Reboot-Time "now";
+// Перезагрузку выполняет gb-os-update после отдельной проверки окна обслуживания.
+Unattended-Upgrade::Automatic-Reboot "false";
 
 // Раз в неделю убирать из кэша apt пакеты, которых уже нет в архиве.
 APT::Periodic::AutocleanInterval "7";

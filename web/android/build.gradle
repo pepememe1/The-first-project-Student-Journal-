@@ -21,8 +21,9 @@ allprojects {
     repositories {
         google()
         mavenCentral()
-        //Артефакты RuStore лежат в их собственном репозитории — в mavenCentral их нет.
-        maven { url "https://artifactory-external.vkpartner.ru/artifactory/maven" }
+        //RuStore публикует SDK отдельно. Транзитивный Tracer поставляется из Maven VK.
+        maven { url "https://nexus-external.rustore.ru/repository/maven-rustore-exposed/" }
+        maven { url "https://nexus-external.vkteam.ru/repository/maven/" }
     }
 }
 

@@ -20,6 +20,7 @@ from ..models import User, AuthSession, set_user_password
 from ..schemas import LoginIn, TokenOut, BootstrapIn, RefreshIn
 from ..security import MIN_PASSWORD_LEN, verify_password, create_token_full, decode_token
 from ..config import issue_ttl_min, session_ttl_min
+from ..schedule_web import warm as warm_schedule
 from .. import throttle, events, audit, canary, config, honeypot, client_app
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -311,8 +312,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     #warm() ничего не блокирует: лишь стартует фоновый поток, если снимок несвежий.
     if u.role == "teacher":
         try:
-            from .. import schedule_web
-            schedule_web.warm()
+            warm_schedule()
         except Exception:
             pass        #прогрев — удобство, а не условие входа; сбой не мешает логину
 

@@ -42,4 +42,8 @@ for part in "$server" "$web"; do
     exit 0
   fi
 done
+if ! python3 college_clock.py; then
+  echo "::error title=Выкладка отложена::В колледже идут пары или до начала меньше часа. Повтори задачу выкладки в разрешённое окно."
+  exit 75
+fi
 "${SSH[@]}" "$HOST" "deploy $SHA_COMMIT $SHA" < "$ART"

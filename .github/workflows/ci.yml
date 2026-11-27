@@ -154,6 +154,30 @@ jobs:
           path: web/dist
           retention-days: 7
 
+  android-tests:
+    name: Android (JVM и разрешение зависимостей)
+    needs: web
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: webdist
+          path: web/dist
+      - run: npm ci
+        working-directory: web
+      - run: npx --no-install cap sync android
+        working-directory: web
+      - run: bash gradlew --no-daemon :app:testDebugUnitTest
+        working-directory: web/android
+
   server-tests:
     name: Серверные тесты
     runs-on: ubuntu-24.04
@@ -353,7 +377,7 @@ jobs:
   deploy:
     name: Выкладка на бой
     if: github.event_name == 'push' && startsWith(github.ref_name, 'Release-')
-    needs: [compile, attribution, lint-python, web, server-tests, client-tests, release, security]
+    needs: [compile, attribution, lint-python, web, android-tests, server-tests, client-tests, release, security, sbom]
     runs-on: ubuntu-24.04
     environment: production
     # Выкладка не отменяется новым пушем посреди дела и не идёт двумя сразу.

@@ -11,6 +11,8 @@ bootstrap-интерпретатор в %TEMP%, а не на настоящий 
 import os
 import sys
 
+import pytest
+
 import app_paths
 
 
@@ -110,6 +112,24 @@ def test_data_dir_stays_portable_outside_downloads(monkeypatch, tmp_path):
     monkeypatch.setitem(app_paths.__dict__, "__compiled__", True)
     monkeypatch.setenv("NUITKA_ONEFILE_DIRECTORY", str(install_dir))
     assert app_paths.data_dir() == str(install_dir)
+
+
+def test_data_dir_explicit_override_is_isolated(monkeypatch, tmp_path):
+    """Изолированный запуск не должен читать профиль разработчика или exe."""
+    target = tmp_path / "isolated-profile"
+    monkeypatch.setenv("GRADEBOOK_DATA_DIR", str(target))
+    monkeypatch.setitem(app_paths.__dict__, "__compiled__", True)
+    monkeypatch.setenv("NUITKA_ONEFILE_DIRECTORY", str(tmp_path / "real-install"))
+    assert app_paths.data_dir() == str(target.resolve())
+    assert target.is_dir()
+
+
+def test_data_dir_rejects_unusable_explicit_path(monkeypatch, tmp_path):
+    target = tmp_path / "file"
+    target.touch()
+    monkeypatch.setenv("GRADEBOOK_DATA_DIR", str(target))
+    with pytest.raises(OSError):
+        app_paths.data_dir()
 
 
 # ── Строка версии продукта ───────────────────────────────────────────────────────────

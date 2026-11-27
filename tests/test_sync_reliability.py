@@ -75,7 +75,7 @@ def test_reconcile_runs_once_per_session(monkeypatch):
     calls = []
     monkeypatch.setattr(lm, "rebuild", lambda client=None: calls.append("full") or {"ok": True})
     monkeypatch.setattr(lm, "mirror_once", lambda client=None: calls.append("delta") or {"ok": True})
-    monkeypatch.setattr(sync_runner.SyncManager, "_rebuild_requested", staticmethod(lambda: False))
+    monkeypatch.setattr(sync_runner.SyncManager, "_rebuild_token", staticmethod(lambda: None))
 
     r = sync_runner.SyncManager()
     r._need_reconcile = True
@@ -92,7 +92,7 @@ def test_failed_reconcile_is_retried_next_cycle(monkeypatch):
     from sync import sync_runner
 
     monkeypatch.setattr(lm, "rebuild", lambda client=None: {"ok": False, "error": "сеть"})
-    monkeypatch.setattr(sync_runner.SyncManager, "_rebuild_requested", staticmethod(lambda: False))
+    monkeypatch.setattr(sync_runner.SyncManager, "_rebuild_token", staticmethod(lambda: None))
     monkeypatch.setattr(sync_runner.SyncManager, "_request_rebuild", staticmethod(lambda: None))
 
     r = sync_runner.SyncManager()
@@ -100,6 +100,26 @@ def test_failed_reconcile_is_retried_next_cycle(monkeypatch):
     r._mirror_for_vue()
     assert r._need_reconcile is True, "провал сверки должен оставлять её в очереди"
     assert r._mirror_error == "сеть", "провал сверки обязан быть виден в состоянии синка"
+
+
+def test_reconcile_request_survives_deferred_and_new_request(monkeypatch):
+    """Отложенная сверка и новая просьба во время неё не теряются."""
+    from desktop import local_mirror as lm
+    from sync import sync_runner
+    token = {"value": "first"}
+    cleared = []
+    monkeypatch.setattr(sync_runner.SyncManager, "_rebuild_token", staticmethod(lambda: token["value"]))
+    monkeypatch.setattr(sync_runner.SyncManager, "_clear_rebuild_token",
+                        staticmethod(lambda value: cleared.append(value)))
+    results = iter(({"ok": True, "deferred": True}, {"ok": True}))
+    monkeypatch.setattr(lm, "rebuild", lambda client=None: next(results))
+    monkeypatch.setattr(sync_runner.SyncManager, "_request_rebuild", staticmethod(lambda: None))
+    r = sync_runner.SyncManager()
+    r._mirror_for_vue()
+    assert not cleared
+    token["value"] = "second"
+    r._mirror_for_vue()
+    assert cleared == ["second"]
 
 
 # ── 9. Конфликт оценки перестал быть беззвучным ───────────────────────────────────

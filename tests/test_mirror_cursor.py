@@ -326,11 +326,11 @@ def test_verifier_confirms_a_matching_copy_and_flags_a_broken_one(copy):
     local_mirror.mirror_once(client=prod)
     res = verifier.verify(prod)
     assert res["ok"] and "grades" in res["checked"], res
-    assert not desk_outbox.take_rebuild_request()
+    assert desk_outbox.peek_rebuild_request() is None
     _put_local("5", 0, sid="stud:stray")        #строка, которой на бою нет
     res = verifier.verify(prod)
     assert not res["ok"] and res["mismatch"][0]["table"] == "grades", res
-    assert desk_outbox.take_rebuild_request(), "расхождение нашли, а сверку не попросили"
+    assert desk_outbox.peek_rebuild_request(), "расхождение нашли, а сверку не попросили"
     #Спуск по дереву Меркла: одна строка-сирота — ровно одна корзина, и у нас в ней на
     #строку больше, чем на бою.
     from app.routers.sync import digest_bucket

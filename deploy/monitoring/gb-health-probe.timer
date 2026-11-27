@@ -1,0 +1,10 @@
+[Unit]
+Description=Probe GradeBookAI externally every two minutes
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=2min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

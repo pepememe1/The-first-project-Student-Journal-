@@ -17,6 +17,7 @@ audit.py — Персистентный журнал значимых дейст
 """
 import hashlib
 import re
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -114,6 +115,7 @@ def _ctx(request):
 
 #Разовый признак «аудит не пишется» — см. пояснение в `log()`.
 _audit_write_failed = False
+_AUDIT_CHAIN_LOCK = threading.RLock()
 
 
 def log(db, request=None, *, actor="", role="", action="", target="",
@@ -146,14 +148,15 @@ def log(db, request=None, *, actor="", role="", action="", target="",
         #Разрыв цепочки виден при проверке, а потерянное событие не видно никогда, и
         #из двух зол журнал без одной связи лучше журнала без строки. Ссылка — заглушка
         #`HEAD_UNREADABLE`, а не пустая: пустая означает начало цепочки.
-        try:
-            prev = _head_hash(db)
-        except Exception:
-            prev = HEAD_UNREADABLE
-        db.add(AuditEvent(prev_hash=prev,
-                          entry_hash=entry_digest(prev, values),
-                          **values))
-        db.commit()
+        with _AUDIT_CHAIN_LOCK:
+            try:
+                prev = _head_hash(db)
+            except Exception:
+                prev = HEAD_UNREADABLE
+            db.add(AuditEvent(prev_hash=prev,
+                              entry_hash=entry_digest(prev, values),
+                              **values))
+            db.commit()
     except Exception as e:                              # noqa: BLE001
         #🔒 ЗДЕСЬ БЫЛО МОЛЧАНИЕ (01.09.2026). Журнал безопасности — единственный след
         #того, кто и что делал: по нему разбирают инцидент, им подтверждают аварийный

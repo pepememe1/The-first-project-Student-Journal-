@@ -181,11 +181,17 @@ def data_dir() -> str:
              _is_risky_run_location, живой баг) — там служебные файлы уходят в
              постоянное системное место, а сам .exe остаётся, где скачался;
     dev    → профиль пользователя (не мусорим в репозитории).
-    Папку создаём при первом обращении; если не вышло — откатываемся на CWD.
+    Папку создаём при первом обращении. Для явно заданного пути ошибка создания
+    прерывает запуск, чтобы изолированный сеанс не использовал чужие данные.
 
     ⚠️ `app_dir()` этот редирект НЕ трогает и продолжает отвечать «где реальный
     .exe» как есть — это нужно апдейтеру (переименовать именно ЕГО) и поиску
     бандл-ресурсов (там, где они реально лежат), путать с data_dir() нельзя."""
+    override = os.environ.get("GRADEBOOK_DATA_DIR", "").strip()
+    if override:
+        target = os.path.abspath(os.path.expandvars(override))
+        os.makedirs(target, exist_ok=True)
+        return target
     d = _redirect_if_risky(app_dir() if is_frozen() else _dev_data_dir())
     try:
         os.makedirs(d, exist_ok=True)

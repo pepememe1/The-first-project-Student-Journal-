@@ -49,7 +49,8 @@ export function klipyMirror(value) {
   const u = new URL(value)
   const path = u.pathname.replace(/^\/+/, '')
   if (u.search || path.includes('..') || !KLIPY_FILE_RE.test(path)) return ''
-  return (getApiBase() || '') + KLIPY_PATH + path
+  //Браузер мог бессрочно запомнить заглушку по старому адресу с immutable.
+  return (getApiBase() || '') + KLIPY_PATH + path + '?v=2'
 }
 
 /** Адрес для `<img src>` по значению поля. Пустое — пустая строка. */
@@ -63,80 +64,11 @@ export function mediaSrc(value) {
   return value
 }
 
-/**
- * Неподвижный первый кадр гифки Klipy — ЗАПАСНОЙ вид аватарки и баннера (27.10.2026,
- * требование Влада): гифка не открылась (Klipy недоступен) — человек видит кадр, как
- * обычную аватарку, а не пустой круг. Работает и в программе: кадр — картинка, её кэш
- * программы принимает. Сервер держит кадры аватарок и баннеров про запас
- * (`klipy_media.pin`). '' — не гифка Klipy.
- */
-export function gifStillSrc(value) {
-  const webp = klipyGifAs(value, '.webp')
-  if (!webp) return ''
-  return isPcProgram() ? '/desk/media?u=' + encodeURIComponent(webp) : klipyMirror(webp)
-}
-
-/**
- * Ролик MP4 вместо гифки Klipy (23.10.2026). Тот же адрес с `.mp4` вместо `.gif`: CDN
- * отдаёт оба, а ролик легче в десятки и сотни раз — у одной аватарки 13,7 МБ GIF против
- * 27 КБ MP4, и такую гифку телефон не смог показать вовсе. Так «гифки» показывают
- * Telegram, X и Discord. '' — не гифка Klipy, или окно программы: там гифки идут через
- * кэш `/desk/media`, который принимает только картинки. Ролик не открылся — вызывающий
- * показывает прежнюю картинку (`mediaSrc`).
- */
-export function gifVideoSrc(value) {
-  return klipyVariant(value, '.mp4')
-}
-
-/**
- * Первый кадр той же гифки — неподвижный webp по тому же адресу (у той же аватарки 55 КБ).
- * Показывается сразу, пока ролик ещё едет, — как у аватарок в Discord: вид появляется
- * мгновенно, движение — следом.
- */
-export function gifPosterSrc(value) {
-  return klipyVariant(value, '.webp')
-}
-
-/**
- * Запустить беззвучный ролик, как только он готов (`@canplay`). Одного `autoplay` мало:
- * проверено 26.10.2026 — Chromium грузил ролик до конца и оставлял его на первом кадре,
- * а явный `play()` запускал сразу. Отказ браузера (экономия батареи) не ошибка: остаётся
- * первый кадр.
- */
-export function playMuted(e) {
-  const v = e?.target
-  if (!v) return
-  v.muted = true
-  v.play?.()?.catch?.(() => {})
-}
-
-function klipyVariant(value, ext) {
-  if (isPcProgram()) return ''
-  const variant = klipyGifAs(value, ext)
-  return variant ? klipyMirror(variant) : ''
-}
-
-/** Ссылка Klipy на тот же файл в другом виде (`.mp4`, `.webp`); '' — не гифка Klipy. */
-function klipyGifAs(value, ext) {
-  if (!isKlipyUrl(value)) return ''
-  const u = new URL(value)
-  if (!/\.gif$/i.test(u.pathname)) return ''
-  u.pathname = u.pathname.replace(/\.gif$/i, ext)
-  return u.toString()
-}
-
-/**
- * Следить, виден ли элемент (с запасом в 200 px): ролик гифки качается, когда до него
- * долистали, и стоит на паузе вне экрана — иначе список чатов тянул бы все ролики разом.
- * Без IntersectionObserver считаем видимым. Возвращает функцию отписки.
- */
-export function watchInView(el, onChange) {
-  if (!el || typeof IntersectionObserver !== 'function') { onChange(true); return () => {} }
-  const io = new IntersectionObserver((entries) => onChange(entries.some((e) => e.isIntersecting)),
-    { rootMargin: '200px' })
-  io.observe(el)
-  return () => io.disconnect()
-}
+// Адреса «кадра» и «ролика» гифки здесь больше не выдумываются (12.11.2026). С 23.10 мы
+// подставляли `.webp` и `.mp4` вместо `.gif` в тот же путь, считая, что Klipy держит их
+// рядом. Это неверно: у Klipy это файлы с другими именами. На `.mp4` CDN отвечал 404, а на
+// `.webp` — картинкой-заглушкой «CONTENT NO LONGER AVAILABLE», и она лежала под каждой
+// гиф-аватаркой и баннером. Показывается сама гифка, с нашего сервера.
 
 /**
  * Положить картинки в кэш заранее (программа: гифки пикера — «В тренде» и избранное).

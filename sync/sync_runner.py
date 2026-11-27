@@ -657,13 +657,16 @@ class SyncManager:
         #интерфейс не смотрит, — то есть «осиротевшие» строки убирались не там, где их
         #видит человек. Полная сверка — раз за сессию входа и по просьбе очереди (человек
         #отказался от своей правки — копия обязана вернуться к серверному состоянию).
-        rebuild = self._need_reconcile or self._rebuild_requested()
+        rebuild_request = self._rebuild_token()
+        rebuild = self._need_reconcile or rebuild_request is not None
         try:
             if rebuild:
                 res = local_mirror.rebuild(client=self._client) or {}
-                if res.get("ok"):
+                if res.get("ok") and not res.get("deferred") and not res.get("superseded"):
                     self._need_reconcile = False
-                else:
+                    if rebuild_request is not None:
+                        self._clear_rebuild_token(rebuild_request)
+                elif rebuild_request is None:
                     self._request_rebuild()     #не удалась — попробуем следующим циклом
             else:
                 res = local_mirror.mirror_once(client=self._client) or {}
@@ -704,12 +707,20 @@ class SyncManager:
             self._wake.set()      #полная сверка уже попрошена — не ждать полминуты
 
     @staticmethod
-    def _rebuild_requested() -> bool:
+    def _rebuild_token() -> str | None:
         try:
             from desktop import desk_outbox
-            return desk_outbox.take_rebuild_request()
-        except Exception:      # noqa: BLE001
-            return False
+            return desk_outbox.peek_rebuild_request()
+        except ImportError:
+            return None
+
+    @staticmethod
+    def _clear_rebuild_token(token: str) -> None:
+        try:
+            from desktop import desk_outbox
+            desk_outbox.clear_rebuild_request(token)
+        except ImportError:
+            pass
 
     @staticmethod
     def _request_rebuild() -> None:

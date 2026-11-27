@@ -56,6 +56,20 @@ def today() -> date:
     return now().date()
 
 
+def in_class_hours(at: datetime | None = None) -> bool:
+    """Пары с понедельника по субботу, с 08:30 до 18:30 по часам колледжа."""
+    current = now() if at is None else at
+    if current.tzinfo is not None:
+        current = current.astimezone(TZ)
+    return current.weekday() < 6 and (8, 30) <= (current.hour, current.minute) < (18, 30)
+
+
+def can_start_maintenance(at: datetime | None = None) -> bool:
+    """Не начинать обслуживающую операцию, когда до начала пар меньше часа."""
+    current = now() if at is None else at
+    return not (in_class_hours(current) or in_class_hours(current + timedelta(hours=1)))
+
+
 def local(moment: datetime) -> datetime:
     """Момент времени — на часах колледжа. Наивное значение считается UTC: так в базе
     хранятся все метки, а угадывать пояс машины — ровно то, от чего модуль лечит."""
@@ -81,3 +95,8 @@ def ddmmyyyy(day: date | None = None) -> str:
 def stamp(fmt: str = "%d.%m.%Y %H:%M") -> str:
     """«Сейчас» строкой для людей — подписи «Выгружено …» в документах и подобное."""
     return now().strftime(fmt)
+
+
+if __name__ == "__main__":
+    #ExecCondition и скрипт CI используют один и тот же календарь.
+    raise SystemExit(0 if can_start_maintenance() else 1)

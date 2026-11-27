@@ -192,6 +192,9 @@ def purge_other_user_copies(login: str) -> int:
         #своего владельца: при его входе очередь уйдёт на бой, а при следующей смене
         #аккаунта уборка снесёт уже пустую копию. Отказ — громкий, со следом в журнале.
         unsent = _copy_unsent_count(path)
+        if unsent is None:
+            _LOG.warning(f"[local-api] копию {name} НЕ убираю: очередь не прочиталась")
+            continue
         if unsent:
             _LOG.warning(f"[local-api] копию {name} НЕ убираю: в ней {unsent} правок, "
                          "не дошедших до сервера")
@@ -475,12 +478,12 @@ def _ensure_copy_openable(login: str, encrypted: bool) -> None:
     local_db.set_aside_unreadable(local_db_file(login), key, plain_migrates=False)
 
 
-def _copy_unsent_count(path: str) -> int:
-    """Сколько правок из очереди досылки лежит в копии (0 — нет, пусто или не открылась).
+def _copy_unsent_count(path: str):
+    """Сколько правок из очереди досылки лежит в копии; None — прочитать не удалось.
 
     Открываем тем же способом, что `local_db.opens`: копии всех пользователей машины
-    зашифрованы ОДНИМ ключом устройства. Не открылась — считать нечего: такой файл и
-    сервер не откроет, а «не знаю» здесь не повод держать мусор с ПДн вечно."""
+    зашифрованы ОДНИМ ключом устройства. Не открылась — это неизвестное состояние:
+    удалять такой файл нельзя, в нём может быть неотправленная работа владельца."""
     if path.endswith(("-wal", "-shm")):
         return 0
     key = os.environ.get("GRADEBOOK_DB_KEY", "") if path.endswith(".enc.db") else ""
@@ -489,7 +492,7 @@ def _copy_unsent_count(path: str) -> int:
             try:
                 import sqlcipher3 as _sq
             except Exception:      # noqa: BLE001
-                return 0
+                return None
         else:
             import sqlite3 as _sq
         con = _sq.connect(path)
@@ -507,7 +510,7 @@ def _copy_unsent_count(path: str) -> int:
             con.close()
     except Exception as e:      # noqa: BLE001
         _LOG.info(f"[local-api] очередь в копии {os.path.basename(path)} не прочиталась: {e}")
-        return 0
+        return None
 
 
 #Сколько снимков личной копии держим на пользователя. Снимок снимается на КАЖДОМ
@@ -1707,6 +1710,7 @@ def _image_response(mime: str, body: bytes):
 
 
 def _serve_klipy(url: str):
+    from app import klipy_media
     from fastapi import Response
     from fastapi.responses import RedirectResponse
     from desktop import media_cache
@@ -1715,7 +1719,8 @@ def _serve_klipy(url: str):
     mirror = _klipy_mirror(url)
     try:
         mime, body = media_cache.fetch_through(
-            "gif", url, lambda: _download_klipy(url, mirror, media_cache.MAX_ITEM_BYTES["gif"]))
+            "gif", url, lambda: _download_klipy(url, mirror, media_cache.MAX_ITEM_BYTES["gif"]),
+            accept=lambda body: not klipy_media.is_placeholder(body))
     except _MediaMissing:
         return Response(status_code=404)
     except Exception as e:      # noqa: BLE001
@@ -1737,12 +1742,19 @@ def _klipy_mirror(url: str) -> str:
 
 def _download_klipy(url: str, mirror: str, cap: int):
     """Сначала с нашего сервера, затем — прямо с CDN (вдруг на этой машине он открыт)."""
+    from app import klipy_media
+
     if mirror:
         try:
-            return _download_image(mirror, cap)
+            mime, body = _download_image(mirror, cap)
+            if not klipy_media.is_placeholder(body):
+                return mime, body
         except Exception as e:      # noqa: BLE001
             _LOG.info(f"[media-cache] гифка с сервера не получена: {type(e).__name__}: {e}")
-    return _download_image(url, cap)
+    mime, body = _download_image(url, cap)
+    if klipy_media.is_placeholder(body):
+        raise _MediaMissing()
+    return mime, body
 
 
 def _media_base() -> str:

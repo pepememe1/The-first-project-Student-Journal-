@@ -311,8 +311,10 @@ def _security(now: float) -> dict:
     alarms = alarm.summary(now)
     if not st:
         return {"known": False, "alarms": alarms}
+    last_success = st.get("last_success")
     return {"known": True, "alarms": alarms,
             "age_h": round((now - float(st.get("checked_at") or 0)) / 3600, 1),
+            "snapshot_age_h": round((now - float(last_success)) / 3600, 1) if last_success else None,
             "open": [{k: v.get(k) for k in ("package", "version", "id", "fixed", "kev", "summary")}
                      for v in st.get("python") or []],
             "actions": [h for h in st.get("history") or [] if (h.get("ts") or 0) >= now - 86400],
@@ -410,7 +412,17 @@ def alerts(d: dict) -> list:
             out.append("Служба %s: %s" % (name, state))
     if s.get("reboot_required"):
         out.append("Система просит перезагрузку после обновлений")
-    sec = d.get("security") or {}
+    out += _security_alerts(d.get("security") or {})
+    out += _ops_alerts(d.get("ops") or {})
+    if hp.get("honeytoken"):
+        out.append("🍯 Вход под учёткой-приманкой (%d) — значит, утёк дамп базы или файл "
+                   "окружения" % hp["honeytoken"])
+    return out
+
+
+def _security_alerts(sec: dict) -> list:
+    """Отдельно оценивает состояние двух сторожей и результаты автообновлений."""
+    out = []
     al = sec.get("alarms") or {}
     if al.get("known"):
         age = al.get("heartbeat_age_min")
@@ -450,10 +462,6 @@ def alerts(d: dict) -> list:
                 out.append("Автообновление не прошло: %s" % h.get("detail"))
         for e in sec.get("errors") or []:
             out.append("Сторож уязвимостей: %s" % e)
-    out += _ops_alerts(d.get("ops") or {})
-    if hp.get("honeytoken"):
-        out.append("🍯 Вход под учёткой-приманкой (%d) — значит, утёк дамп базы или файл "
-                   "окружения" % hp["honeytoken"])
     return out
 
 

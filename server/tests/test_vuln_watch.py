@@ -5,6 +5,7 @@ import json
 import re
 import time
 
+import college_clock
 from app import nightly_report, vuln_watch
 
 VULN = {"id": "PYSEC-1", "aliases": ["CVE-2026-1"], "summary": "дыра",
@@ -314,7 +315,7 @@ def test_the_run_judges_exploits_after_patching_and_writes_only_about_hits(monke
     monkeypatch.setattr(vuln_watch, "kev_verdict", lambda v, inv, pkgs, vulns: {
         "verdict": "safe" if v["cve"] == "CVE-2026-46300" else "exposed", "why": []})
     monkeypatch.setattr(alarm, "raise_alarm", lambda kind, title, lines, **k: sent.append(k["key"]))
-    monkeypatch.setattr(vuln_watch, "in_class_hours", lambda: False)
+    monkeypatch.setattr(college_clock, "can_start_maintenance", lambda: True)
     vuln_watch.main([])
     assert order == ["os", "inventory"], "вердикт до обновлений описывал бы прежнюю машину"
     assert sent == ["kev:CVE-2026-7:exposed"]
@@ -323,7 +324,7 @@ def test_the_run_judges_exploits_after_patching_and_writes_only_about_hits(monke
                                                       "CVE-2026-7": "exposed"}
     #Часы пар: проверка и письма идут, а ничего не ставится — журнал не перезапускается.
     order.clear()
-    monkeypatch.setattr(vuln_watch, "in_class_hours", lambda: True)
+    monkeypatch.setattr(college_clock, "can_start_maintenance", lambda: False)
     vuln_watch.main([])
     assert order == ["inventory"]
     vuln_watch.main(["--now"])
@@ -343,3 +344,33 @@ def test_an_unidentified_running_kernel_is_unknown_not_safe():
     rec = _ubuntu(("linux", "Ubuntu:24.04:LTS", "6.8.0-999.999"))
     blind = dict(_INV, kernel={"source": "", "version": ""})
     assert vuln_watch.ubuntu_verdict(rec, blind, _lt)[0] == "unknown"
+
+
+def test_dry_run_is_read_only_including_kev_cache(monkeypatch, tmp_path):
+    monkeypatch.setattr(vuln_watch, "STATE_DIR", str(tmp_path))
+    (tmp_path / "state.json").write_text('{"sentinel": 1}', encoding="utf-8")
+    monkeypatch.setattr(vuln_watch, "installed", lambda: {})
+    monkeypatch.setattr(vuln_watch, "find_python_vulns", lambda pkgs: [])
+    monkeypatch.setattr(college_clock, "can_start_maintenance", lambda: True)
+    monkeypatch.setattr(vuln_watch, "kev_feed", lambda **kw: [])
+    assert vuln_watch.main(["--dry"]) == 0
+    assert not (tmp_path / "kev.json").exists()
+    assert (tmp_path / "state.json").read_text(encoding="utf-8") == '{"sentinel": 1}'
+
+
+def test_failed_source_keeps_last_successful_snapshot(monkeypatch, tmp_path):
+    monkeypatch.setattr(vuln_watch, "STATE_DIR", str(tmp_path))
+    old = {"checked_at": 100.0, "python": [{"package": "pillow", "fixed": "1"}],
+           "kev_week": [], "kev_total": 2, "last_success": 100.0}
+    (tmp_path / "state.json").write_text(json.dumps(old), encoding="utf-8")
+    monkeypatch.setattr(vuln_watch, "installed", lambda: {})
+    monkeypatch.setattr(vuln_watch, "find_python_vulns",
+                        lambda pkgs: (_ for _ in ()).throw(TimeoutError()))
+    monkeypatch.setattr(vuln_watch, "kev_feed",
+                        lambda: (_ for _ in ()).throw(TimeoutError()))
+    monkeypatch.setattr(college_clock, "can_start_maintenance", lambda: False)
+    assert vuln_watch.main([]) == 1
+    state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
+    assert state["python"] == old["python"]
+    assert state["last_success"] == 100.0
+    assert len(state["last_attempt"]["errors"]) == 2

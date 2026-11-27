@@ -688,7 +688,9 @@ function onChatAction(action) {
                 <Avatar :src="p.avatar" :name="p.full_name" :role="p.user_role" :color="profilePlate(p.profile_color)" :online="!!p.online" :size="36" />
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-1.5">
-                    <span class="truncate text-sm font-medium text-text">{{ p.full_name }}</span>
+                    <!-- `min-w-0`: без него имя во flex-строке не сжимается, и длинное ФИО
+                         выталкивало строку за край окна на телефоне. -->
+                    <span class="min-w-0 truncate text-sm font-medium text-text">{{ p.full_name }}</span>
                     <!-- Группа — тегом рядом с именем, а не только строкой ниже: строку
                          ниже вытесняет статус («отошёл», «готовлюсь»), и у человека со
                          статусом группа не была видна вовсе. -->

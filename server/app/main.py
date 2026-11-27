@@ -56,6 +56,13 @@ async def lifespan(app: FastAPI):
         events.record("warn", "server_config", _w)
         print(f"[config] ВНИМАНИЕ: {_w}")
     init_db()   # создаём таблицы при старте
+    #Caddy отдаёт готовые файлы сам: удаляем известные заглушки до открытия приложения.
+    if os.environ.get("GRADEBOOK_KLIPY_CACHE_DIR", "").strip():
+        from . import klipy_media
+        try:
+            await run_in_threadpool(klipy_media.purge_placeholders)
+        except OSError as e:
+            log.warning("не удалось убрать старые заглушки Klipy: %s", e)
     events.record("info", "server_start", "сервер запущен")
     #🎓 ПЕРЕВОД ГРУПП НА НОВЫЙ КУРС — АВТОМАТИЧЕСКИ (06.09.2026, решение Влада: «кнопку
     #ручного перевода на курс нужно убрать, всё делается автоматически»).

@@ -130,7 +130,7 @@ STACK = ("linux kernel", "ubuntu", "openssh", "openssl", "glibc", "sudo", "syste
 KEV_FIELDS = ("cveID", "vendorProject", "product", "vulnerabilityName", "dateAdded")
 
 
-def kev_feed(fetch=_http_json) -> list:
+def kev_feed(fetch=_http_json, *, persist: bool = True) -> list:
     """Список CISA «уже используют в атаках» (нужные поля); кэш на 12 часов."""
     path = os.path.join(STATE_DIR, "kev.json")
     try:
@@ -144,8 +144,10 @@ def kev_feed(fetch=_http_json) -> list:
         pass
     feed = [{k: v.get(k) or "" for k in KEV_FIELDS}
             for v in fetch(KEV_URL, timeout=60).get("vulnerabilities") or [] if v.get("cveID")]
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(feed, fh, ensure_ascii=False)
+    if persist:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(feed, fh, ensure_ascii=False)
     return feed
 
 
@@ -504,15 +506,11 @@ def kev_letter(v: dict) -> tuple:
 #Часы пар по Улан-Удэ: сторож ничего не ставит — pip перезапускает журнал, apt и
 #needrestart — журнал и Caddy, а простой посреди пары дороже нескольких часов ожидания
 #исправления (решение Ярослава 29.10.2026). Отложенное ставит первый запуск после пар.
-CLASS_DAYS = range(0, 6)                      # пн–сб
-CLASS_HOURS = ((8, 30), (18, 30))
 
 
 def in_class_hours(at=None) -> bool:
     import college_clock
-    d = at or college_clock.now()
-    start, end = CLASS_HOURS
-    return d.weekday() in CLASS_DAYS and start <= (d.hour, d.minute) < end
+    return college_clock.in_class_hours(at)
 
 
 def _load_state() -> dict:
@@ -532,22 +530,37 @@ def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     dry = "--dry" in argv
     #`--now` — поставить и в часы пар: решение человека, а не таймера.
-    hold = in_class_hours() and "--now" not in argv
-    os.makedirs(STATE_DIR, exist_ok=True)
+    import college_clock
+    hold = not college_clock.can_start_maintenance() and "--now" not in argv
+    if not dry:
+        os.makedirs(STATE_DIR, exist_ok=True)
     state = _load_state()
     history = state.get("history") or []
     now = time.time()
     out: dict = {"checked_at": now, "errors": []}
+    # `checked_at` — последняя попытка, `snapshot_checked_at` — последний полный
+    # успешный снимок. Это не даёт сбою источника стереть полезный прошлый результат.
+    out["last_attempt"] = {"checked_at": now, "errors": []}
+    previous_success = state.get("last_success")
+    if not previous_success and "last_attempt" not in state and not state.get("errors"):
+        previous_success = state.get("checked_at")
 
     try:
-        feed = kev_feed()
+        # Обычный путь сохраняет совместимость с подменами/интеграциями старого вызова;
+        # сухой прогон явно запрещает запись кэша KEV.
+        feed = kev_feed() if not dry else kev_feed(persist=False)
     except Exception as e:      # noqa: BLE001 — без KEV проверка всё равно полезна
         feed = []
         out["errors"].append("список CISA KEV не скачался: %s" % type(e).__name__)
+        # KEV нужен для сводки, но его отказ не должен превращать старый снимок
+        # в «пусто и безопасно».
+        out["kev_total"] = state.get("kev_total", 0)
+        out["kev_week"] = state.get("kev_week") or []
     kev = {v["cveID"] for v in feed}
     recent = kev_recent(feed, now)
-    out["kev_total"] = len(feed)
-    out["kev_week"] = recent[:40]
+    if feed:
+        out["kev_total"] = len(feed)
+        out["kev_week"] = recent[:40]
     out["kev_alerted"] = state.get("kev_alerted") or []
 
     pkgs = installed()
@@ -557,12 +570,19 @@ def main(argv=None) -> int:
     except Exception as e:      # noqa: BLE001
         vulns = None
         out["errors"].append("OSV не ответил: %s" % type(e).__name__)
+        out["python"] = state.get("python") or []
     if vulns is not None:
         for v in vulns:
             v["kev"] = any(a in kev for a in v["aliases"] + [v["id"]])
         plan = plan_upgrades(vulns)
         if plan and not dry and not hold:
-            res = apply_python(plan, pkgs)
+            try:
+                res = apply_python(plan, pkgs)
+            except Exception as e:      # noqa: BLE001 — снимок остаётся полезен
+                res = {"ok": False, "error": type(e).__name__}
+            if not res.get("ok"):
+                out["errors"].append("обновление Python не выполнено: %s" %
+                                    (res.get("error") or "неизвестная ошибка"))
             history.append({"ts": now, "kind": "python", **res})
             if res["ok"]:
                 fixed = set(plan)
@@ -574,6 +594,9 @@ def main(argv=None) -> int:
         try:
             res = apply_os()
             out["os"] = res
+            if not res.get("ok"):
+                out["errors"].append("обновление ОС не выполнено: %s" %
+                                    (res.get("error") or "неизвестная ошибка"))
             if res["installed"] or not res["ok"]:
                 history.append({"ts": now, "kind": "os", "ok": res["ok"],
                                 "detail": "; ".join(res["installed"]) or res["error"]})
@@ -599,10 +622,16 @@ def main(argv=None) -> int:
             out["kev_alerted"] = alarm_new_kev(recent, out["kev_alerted"])
 
     out["history"] = history[-HISTORY_MAX:]
-    tmp = os.path.join(STATE_DIR, "state.json.tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(out, fh, ensure_ascii=False, indent=1)
-    os.replace(tmp, os.path.join(STATE_DIR, "state.json"))
+    out["last_attempt"]["errors"] = list(out["errors"])
+    if not out["errors"] and not dry:
+        out["last_success"] = now
+    elif previous_success:
+        out["last_success"] = previous_success
+    if not dry:
+        tmp = os.path.join(STATE_DIR, "state.json.tmp")
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(out, fh, ensure_ascii=False, indent=1)
+        os.replace(tmp, os.path.join(STATE_DIR, "state.json"))
     open_vulns = [v for v in (out.get("python") or [])]
     print("vulnwatch: дыр %d (с исправлением %d, в атаках %d), действий за запуск %d, ошибок %d, "
           "CISA за неделю по нашему стеку %d (задевает %d)" % (
@@ -610,7 +639,7 @@ def main(argv=None) -> int:
               sum(1 for v in open_vulns if v.get("kev")),
               sum(1 for h in out["history"] if h["ts"] == now), len(out["errors"]),
               len(ours), sum(1 for v in ours if v.get("verdict") in ("exposed", "nofix"))))
-    return 0
+    return 1 if out["errors"] else 0
 
 
 if __name__ == "__main__":

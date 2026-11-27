@@ -65,7 +65,8 @@ journalctl -u gradebook -n 50 --no-pager                # предупрежде
 | первый запрос к `.php`, `wp-admin`, `.env` | бан на сутки (только 80/443); вернулся в течение недели — бан на неделю | `server/deploy/infra/` (fail2ban `caddy-scanner`, `gb-scanner-week`) |
 | при нехватке памяти | первыми гибнут разовые задачи, последними — журнал, Caddy, ssh, сторож | `deploy/maintenance/oom/` |
 | пуш в `Release-*`, всё зелёное | автодеплой проверенного архива, смоук и откат на сервере, письмо | `deploy/ci/README.md` |
-| каждые 15 минут | GitHub проверяет `/health` снаружи | `.github/workflows/uptime.yml` (работает с ветки по умолчанию) |
+| каждые 2 минуты | независимый наблюдатель проверяет `/health`; приёмник отслеживает пропуски сигналов | `deploy/monitoring/`, нужен отдельный постоянно включённый хост |
+| резервно | GitHub проверяет `/health` снаружи, запуски могут задерживаться | `.github/workflows/uptime.yml` (ветка по умолчанию) |
 
 Руками, когда нужно (их же зовут кнопки на рабочем столе, `tools/server-buttons/install.py`):
 `deploy/maintenance/gb_maintenance.sh on|off` — жёсткий рубильник работ,

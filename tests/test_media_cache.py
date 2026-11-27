@@ -152,6 +152,15 @@ def test_one_download_for_many_requests_and_errors_reach_the_caller(cache_dir):
         media_cache.fetch_through("gif", "https://static.klipy.com/none.gif", broken)
 
 
+def test_rejected_legacy_cache_entry_is_replaced(cache_dir):
+    old = GIF + b"legacy placeholder"
+    media_cache.put("gif", URL, "image/gif", old)
+    loaded = media_cache.fetch_through(
+        "gif", URL, lambda: ("image/gif", GIF), accept=lambda body: body != old)
+    assert loaded == ("image/gif", GIF)
+    assert media_cache.get("gif", URL) == loaded
+
+
 # ── Живой локальный сервер ───────────────────────────────────────────────────────────
 @pytest.fixture(scope="module")
 def api():

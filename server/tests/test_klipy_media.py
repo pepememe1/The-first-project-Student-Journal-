@@ -7,9 +7,11 @@ test_klipy_media.py — гифки Klipy с нашего домена (27.10.202
 раз и держит на диске. Здесь держится:
   • это НЕ открытый прокси: хост зашит, путь — по шаблону, мимо шаблона в сеть не ходим;
   • второй показ — с диска, без похода на CDN;
-  • CDN недоступен — честный 404 (клиент покажет первый кадр или значок);
+  • CDN подвис — вторая попытка; не вышло и она — 404 без кэша (клиент покажет значок);
+  • заглушка Klipy «CONTENT NO LONGER AVAILABLE» (200 на любой несуществующий путь) —
+    не файл: не хранится, не отдаётся, и сутки CDN по этому пути не спрашивают;
   • промахи кэша — под ограничителем;
-  • уборка кэша не трогает аватарки и баннеры профилей (их кадр — запасной вид);
+  • уборка кэша не трогает аватарки и баннеры профилей;
   • сохранение гифки на аватарку ЗОВЁТ «про запас» (проверяется вызов, а не поведение).
 
 ⚠️ Сеть в тестах закрыта (`conftest`), поэтому CDN подменяется на `_download`.
@@ -103,7 +105,7 @@ def test_sweep_keeps_profile_gifs(cdn, monkeypatch, tmp_path):
     assert K.cached("ii/a/avatar.webp") is not None, "кадр аватарки вытеснять нельзя"
 
 
-def test_protected_paths_cover_avatar_still_frame(client):
+def test_protected_paths_cover_the_avatar_gif(client):
     from app import klipy_media as K
     from app.db import SessionLocal
     admin = make_admin(client)
@@ -114,11 +116,133 @@ def test_protected_paths_cover_avatar_still_frame(client):
         got = K.protected_paths(db)
     finally:
         db.close()
-    stem = PATH[:-4]
-    assert {stem + ".webp", stem + ".mp4", PATH} <= got
+    assert PATH in got
+    #Выдуманных «кадра» и «ролика» по тому же адресу у Klipy нет — защищать их незачем.
+    assert not any(p.endswith((".webp", ".mp4")) for p in got)
 
 
-def test_saving_a_gif_avatar_pins_its_still_frame(client, monkeypatch):
+def _placeholder_bytes():
+    """Тело с MD5 и размером заглушки не подделать — поэтому подменяем саму сверку."""
+    return b"KLIPY-PLACEHOLDER"
+
+
+@pytest.fixture
+def placeholder(monkeypatch):
+    import hashlib
+    from app import klipy_media as K
+    body = _placeholder_bytes()
+    monkeypatch.setattr(K, "_PLACEHOLDERS", {hashlib.md5(body).hexdigest(): len(body)})
+    return body
+
+
+def test_klipy_placeholder_is_not_a_file(client, monkeypatch, tmp_path, placeholder):
+    """12.11.2026: на несуществующий путь CDN отвечает 200 и картинкой «CONTENT NO LONGER
+    AVAILABLE». Её показывали под каждой гиф-аватаркой. Обратный ход: убрать проверку
+    `is_placeholder` из `_download` — тест краснеет."""
+    import io
+    from app import config, klipy_media as K
+    monkeypatch.setenv("GRADEBOOK_KLIPY_CACHE_DIR", str(tmp_path / "klipy"))
+    monkeypatch.setattr(config, "KLIPY_API_KEY", "test-key")
+    calls = []
+
+    class _Resp(io.BytesIO):
+        headers = {"Content-Type": "image/webp"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class _Opener:
+        def open(self, req, timeout=0):
+            calls.append(req.full_url)
+            return _Resp(placeholder)
+
+    monkeypatch.setattr(K.urllib.request, "build_opener", lambda *a: _Opener())
+    path = "ii/abc/00/00/still.webp"
+    r = client.get("/media/klipy/" + path)
+    assert r.status_code == 404
+    assert K.cached(path) is None, "заглушку нельзя класть в кэш: её отдал бы Caddy"
+    assert "max-age=86400" in r.headers["cache-control"], "браузер может сутки не спрашивать"
+    assert client.get("/media/klipy/" + path).status_code == 404
+    assert len(calls) == 1, "повторный показ не должен снова идти на CDN"
+
+
+def test_cdn_404_is_remembered_for_a_day(client, monkeypatch, tmp_path):
+    import urllib.error
+    from app import config, klipy_media as K
+    monkeypatch.setenv("GRADEBOOK_KLIPY_CACHE_DIR", str(tmp_path / "klipy"))
+    monkeypatch.setattr(config, "KLIPY_API_KEY", "test-key")
+    calls = []
+
+    class _Opener:
+        def open(self, req, timeout=0):
+            calls.append(req.full_url)
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(K.urllib.request, "build_opener", lambda *a: _Opener())
+    for _ in range(3):
+        assert client.get("/media/klipy/ii/abc/00/00/clip.mp4").status_code == 404
+    assert len(calls) == 1
+
+
+def test_a_hanging_cdn_gets_a_second_try(client, cdn, monkeypatch):
+    """CDN временами молчит дольше таймаута (12.11.2026) — вторая попытка, а не пустая
+    гифка до следующего захода. Обратный ход: FETCH_ATTEMPTS = 1 — краснеет."""
+    from app import klipy_media as K
+    tries = []
+
+    def flaky(path):
+        tries.append(path)
+        if len(tries) == 1:
+            raise TimeoutError("CDN молчит")
+        return GIF
+
+    monkeypatch.setattr(K, "_download", flaky)
+    r = client.get("/media/klipy/" + PATH)
+    assert r.status_code == 200 and r.content == GIF
+    assert len(tries) == 2
+
+
+def test_placeholders_already_in_the_cache_are_swept(cdn, placeholder):
+    from app import klipy_media as K
+    for name, body in (("ii/a/x.webp", placeholder), ("ii/b/y.gif", GIF)):
+        f = K.local_file(name)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(body)
+    assert K.purge_placeholders() == 1
+    assert K.cached("ii/a/x.webp") is None
+    assert K.cached("ii/b/y.gif") is not None, "настоящую гифку трогать нельзя"
+
+
+def test_lifespan_removes_placeholders_before_caddy_serves_them(cdn, placeholder):
+    from fastapi.testclient import TestClient
+    from app import klipy_media as K
+    from app.main import app
+
+    bad = K.local_file("ii/a/bad.webp")
+    good = K.local_file("ii/a/good.gif")
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_bytes(placeholder)
+    good.write_bytes(GIF)
+    with TestClient(app):
+        assert not bad.exists()
+        assert good.read_bytes() == GIF
+
+
+def test_sweep_calls_the_placeholder_cleanup(cdn, monkeypatch):
+    """Вызов, а не поведение: уборка заглушек, которую никто не зовёт, их не уберёт."""
+    from app import klipy_media as K
+    called = []
+    monkeypatch.setattr(K, "purge_placeholders", lambda: called.append(1) or 0)
+    K.local_file("ii/a/x.gif").parent.mkdir(parents=True, exist_ok=True)
+    K.local_file("ii/a/x.gif").write_bytes(GIF)
+    K.sweep(set())
+    assert called == [1]
+
+
+def test_saving_a_gif_avatar_pins_it(client, monkeypatch):
     """Вызов, а не поведение: «про запас», которое никто не зовёт, — обещание без
     вызывающего, наш самый частый дефект."""
     from app import klipy_media

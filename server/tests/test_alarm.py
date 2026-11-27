@@ -347,3 +347,29 @@ def test_the_letter_shows_the_month_availability():
     alarm.record_uptime("fail", day + 1000)
     row = report_mail._uptime_row(alarm.summary(day + 1000)["availability"])
     assert "99,90 %" in row and "простой 1 мин" in row
+
+
+def test_availability_reports_unobserved_minutes_separately_from_downtime():
+    day = 1_793_000_000.0
+    alarm.record_uptime("ok", day)
+    av = alarm.availability(day + 10 * 60)
+    assert av["captured_min"] == 1
+    assert av["missing_min"] >= 10
+    assert av["down_min"] == 0
+
+
+def test_recording_a_minute_preserves_the_days_existing_uptime_counts():
+    from datetime import datetime
+    import college_clock
+
+    now = 1_793_000_000.0
+    date = datetime.fromtimestamp(now, college_clock.TZ).strftime("%Y-%m-%d")
+    alarm.update_state(lambda state: state.update({
+        "uptime": {date: {"ok": 980, "fail": 10, "planned": 10}},
+    }))
+
+    alarm.record_uptime("ok", now)
+
+    av = alarm.availability(now)
+    assert av["captured_min"] == 1001
+    assert av["down_min"] == av["planned_min"] == 10

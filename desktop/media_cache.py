@@ -176,22 +176,23 @@ def put(kind: str, url: str, mime: str, body: bytes) -> bool:
     return True
 
 
-def fetch_through(kind: str, url: str, fetcher):
+def fetch_through(kind: str, url: str, fetcher, *, accept=None):
     """Отдать из кэша, а при промахе — загрузить `fetcher()` и положить.
 
     `fetcher` возвращает (mime, байты) или бросает исключение — его и получит
     вызывающий: отличать «картинки нет» от «сети нет» обязан он, а не кэш. Одну и ту
     же картинку одновременно грузит один поток: список чатов просит десяток одинаковых
-    аватарок разом, и каждая промах-загрузка повторялась бы десять раз."""
+    аватарок разом, и каждая промах-загрузка повторялась бы десять раз.
+    `accept` позволяет вызывающему отбраковать устаревшее содержимое кэша."""
     hit = get(kind, url)
-    if hit is not None:
+    if hit is not None and (accept is None or accept(hit[1])):
         return hit
     with _inflight_lock:
         lock = _inflight.setdefault(f"{kind}\n{url}", threading.Lock())
     with lock:
         try:
             hit = get(kind, url)
-            if hit is not None:
+            if hit is not None and (accept is None or accept(hit[1])):
                 return hit
             mime, body = fetcher()
             put(kind, url, mime, body)

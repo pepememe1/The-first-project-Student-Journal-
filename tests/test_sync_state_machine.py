@@ -233,8 +233,11 @@ class Model:
 
     def mirror(self):
         res = local_mirror.mirror_once(client=self.prod)
-        if desk_outbox.take_rebuild_request():
+        token = desk_outbox.peek_rebuild_request()
+        if token is not None:
             res = local_mirror.rebuild(client=self.prod)
+            if res.get("ok") and not (res.get("deferred") or res.get("superseded")):
+                desk_outbox.clear_rebuild_request(token)
         self.check_screen_keeps_own_edits()
         if res.get("ok") and not (res.get("deferred") or res.get("busy")):
             self.check_cursor_is_honest()

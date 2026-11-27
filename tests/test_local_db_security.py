@@ -332,6 +332,7 @@ def test_other_users_copies_are_purged_and_mine_is_kept(tmp_path, monkeypatch):
     from desktop import local_api
 
     monkeypatch.setattr(app_paths, "data_dir", lambda: str(tmp_path))
+    monkeypatch.delenv("GRADEBOOK_DB_KEY", raising=False)
     mine = hashlib.sha256(b"ivanov").hexdigest()[:16]
     names = [f"local_app_{mine}.enc.db",                      #моя рабочая
              f"local_app_{mine}.db",                          #моя открытая
@@ -339,7 +340,7 @@ def test_other_users_copies_are_purged_and_mine_is_kept(tmp_path, monkeypatch):
              "local_app_fedcba9876543210.enc.db",             #чужая
              "local_app.db"]                                  #наследие до разделения
     for n in names:
-        (tmp_path / n).write_bytes(b"SQLite format 3\x00")
+        _make_plain(tmp_path / n, rows=0)
     (tmp_path / "local_app.key").write_bytes("ключ трогать нельзя".encode("utf-8"))
 
     assert local_api.purge_other_user_copies("ivanov") == 3
@@ -350,6 +351,18 @@ def test_other_users_copies_are_purged_and_mine_is_kept(tmp_path, monkeypatch):
     assert (tmp_path / "local_app.key").exists(), "ключ устройства — не копия базы"
     assert not (tmp_path / "local_app.db").exists()
     assert len(glob.glob(str(tmp_path / "local_app_0*"))) == 0
+
+
+def test_other_user_copy_is_preserved_if_its_outbox_cannot_be_read(tmp_path, monkeypatch):
+    import app_paths
+    from desktop import local_api
+
+    monkeypatch.setattr(app_paths, "data_dir", lambda: str(tmp_path))
+    path = tmp_path / "local_app_0123456789abcdef.db"
+    path.write_bytes(b"SQLite format 3\x00")
+
+    assert local_api.purge_other_user_copies("ivanov") == 0
+    assert path.read_bytes() == b"SQLite format 3\x00"
 
 
 # ── 5. Свойство кода: обойти шифрование нечем ──────────────────────────────────────

@@ -20,6 +20,8 @@ test_audit_chain.py — 🔒 ЖУРНАЛ БЕЗОПАСНОСТИ ОБЯЗАН 
 ошибки у нас уже стоил четырёх зелёных версий подряд при сломанном продукте
 (`pollingRespectsVisibility`).
 """
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from app import audit
@@ -31,6 +33,28 @@ def _write(db, n=3, actor="teacher1", action="grade.set"):
     for i in range(n):
         audit.log(db, actor=actor, role="teacher", action=action,
                   target="stud%d" % i, detail="урок %d" % i)
+
+
+def test_concurrent_normal_writes_keep_audit_chain(clean_db):
+    """Обычные параллельные записи не должны разветвлять цепочку."""
+    def write_one(i):
+        db = SessionLocal()
+        try:
+            audit.log(db, actor=f"teacher{i}", role="teacher", action="grade.set")
+        finally:
+            db.close()
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(write_one, range(16)))
+    db = SessionLocal()
+    try:
+        check = audit.verify_chain(db)
+        actors = {actor for (actor,) in db.query(AuditEvent.actor).all()}
+    finally:
+        db.close()
+    assert check["status"] == "ok", check
+    assert check["checked"] == 16
+    assert actors == {f"teacher{i}" for i in range(16)}
 
 
 def _rewrite(rows, prev=""):
