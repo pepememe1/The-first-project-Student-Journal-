@@ -136,7 +136,8 @@ class CdnMissing(Exception):
 
 
 def is_placeholder(body: bytes) -> bool:
-    size = _PLACEHOLDERS.get(hashlib.md5(body).hexdigest())   # noqa: S324 — сверка, не защита
+    digest = hashlib.md5(body, usedforsecurity=False).hexdigest()
+    size = _PLACEHOLDERS.get(digest)
     return size == len(body)
 
 
