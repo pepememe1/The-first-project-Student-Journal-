@@ -662,22 +662,23 @@ class SyncManager:
         try:
             if rebuild:
                 res = local_mirror.rebuild(client=self._client) or {}
-                if res.get("ok") and not res.get("deferred") and not res.get("superseded"):
+            else:
+                res = local_mirror.mirror_once(client=self._client) or {}
+            # Занятый замок, отложенная правка или более свежий проход означают,
+            # что этот вызов не обновил копию. Просьбу и время успеха сохраняем.
+            if any(res.get(key) for key in ("busy", "deferred", "superseded")):
+                return
+            if rebuild:
+                if res.get("ok"):
                     self._need_reconcile = False
                     if rebuild_request is not None:
                         self._clear_rebuild_token(rebuild_request)
                 elif rebuild_request is None:
                     self._request_rebuild()     #не удалась — попробуем следующим циклом
-            else:
-                res = local_mirror.mirror_once(client=self._client) or {}
         except Exception as e:
             #Исключение — тоже отказ зеркала, и молчать о нём нельзя ровно так же.
             self._mirror_error = str(e)
             _log.warning(f"[mirror] сорвалось: {e}")
-            return
-        #Отложено (правка в полёте) или вытеснено более свежим проходом — это не сбой и не
-        #успех этого цикла: состояние копии не меняем, повторим следующим (W-07).
-        if res.get("deferred") or res.get("superseded"):
             return
         #🔑 РЕЗУЛЬТАТ ЧИТАЕМ. Прежде он выбрасывался, и это был не недосмотр в одну
         #строку, а целый невидимый режим отказа: `mirror_once` про неудачу СООБЩАЕТ

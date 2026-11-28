@@ -61,6 +61,11 @@ on:
   # `gh workflow run CI --ref <ветка>`. Полный серверный прогон локально идёт ~25 минут и
   # занимает машину целиком — на раннерах GitHub задачи идут параллельно (22.09.2026).
   workflow_dispatch:
+    inputs:
+      deploy_during_class_sha:
+        description: 'Явно разрешённая выкладка в часы пар, полный SHA коммита Release-*'
+        type: string
+        required: false
 
 # Новый push в ту же ветку отменяет предыдущий прогон: очередь на бесплатных
 # раннерах общая, а смысла проверять устаревший коммит нет.
@@ -376,7 +381,10 @@ jobs:
   # (deploy/apply_release.sh), о каждой выкладке — письмо. Настройка — deploy/ci/README.md.
   deploy:
     name: Выкладка на бой
-    if: github.event_name == 'push' && startsWith(github.ref_name, 'Release-')
+    if: >-
+      github.ref_type == 'branch' && startsWith(github.ref_name, 'Release-') &&
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy_during_class_sha == github.sha))
     needs: [compile, attribution, lint-python, web, android-tests, server-tests, client-tests, release, security, sbom]
     runs-on: ubuntu-24.04
     environment: production
@@ -396,4 +404,5 @@ jobs:
         env:
           GB_DEPLOY_KEY: ${{ secrets.GB_DEPLOY_KEY }}
           GB_DEPLOY_KNOWN_HOSTS: ${{ secrets.GB_DEPLOY_KNOWN_HOSTS }}
+          GB_DEPLOY_DURING_CLASS_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_during_class_sha || '' }}
         run: bash deploy/ci/push_release.sh

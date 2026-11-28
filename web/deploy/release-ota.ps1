@@ -87,8 +87,17 @@ try {
     }
 } finally { $archive.Dispose() }
 
+# The product release this web layer was built from. A phone names the release of its web
+# layer in X-Gb-App, and this bundle is what it can update to, so the server counts
+# "releases behind" for phones only up to this value (server/app/client_app.py). The
+# field is not part of the signature and is not sent to the phone.
+Push-Location $root
+try { $release = "$(& python -X utf8 -c 'import desktop_update; print(desktop_update.release_number())')".Trim() }
+finally { Pop-Location }
+if ($release -notmatch '^\d+(\.\d+)*$') { throw "cannot read the product release from desktop_update.py (got '$release')" }
+
 $manifestPath = Join-Path $otaDir "latest.json"
-$manifest = [ordered]@{ version = $Version; file = "$Version.zip"; checksum = $sha } | ConvertTo-Json
+$manifest = [ordered]@{ version = $Version; file = "$Version.zip"; checksum = $sha; release = $release } | ConvertTo-Json
 Set-Content -Path $manifestPath -Value $manifest -Encoding utf8
 
 # ---- SIGNATURE (audit 22.09.2026, F-24) ----

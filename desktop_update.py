@@ -46,12 +46,14 @@ import re
 # Единственный источник строки версии продукта: модуль корневой и на stdlib, его импортируют
 # и программа, и сервер (data/core.py только ре-экспортирует). Держать синхронной с веткой
 # релиза: по ней автообновление решает, ставить ли сборку.
-APP_VERSION = "Release 4.1.6"
+APP_VERSION = "Release 4.1.7"
 
 #Выпуски по порядку, последний — APP_VERSION (держит server/tests/test_client_app.py). По этому
 #списку сервер считает, на сколько выпусков отстало приложение, и с MAX_RELEASES_BEHIND
 #просит обновиться обязательно (server/app/client_app.py). Новый выпуск — новая строка.
-RELEASES = ("3.9.9", "4.0", "4.1", "4.1.1", "4.1.2", "4.1.3", "4.1.4", "4.1.5", "4.1.6")
+#В счёт идут только выпуски не новее выложенной сборки: выпуск без .exe никого не блокирует.
+RELEASES = ("3.9.9", "4.0", "4.1", "4.1.1", "4.1.2", "4.1.3", "4.1.4", "4.1.5", "4.1.6",
+            "4.1.7")
 MAX_RELEASES_BEHIND = 5
 
 # Имя каталога с обновлениями внутри `downloads/` (его сервер и так раздаёт наружу).
@@ -81,13 +83,21 @@ def release_number(text: str = APP_VERSION) -> str:
     return ".".join(str(p) for p in parse_version(text))
 
 
-def releases_behind(version: str) -> int:
+def releases_behind(version: str, available: str | None = None) -> int:
     """Сколько выпусков из RELEASES новее `version`. Неразобранная версия — 0: не знаем,
-    значит не блокируем (человек без журнала хуже человека на старой сборке)."""
+    значит не блокируем (человек без журнала хуже человека на старой сборке).
+
+    `available` — до какого выпуска приложение может обновиться на самом деле: выпуски
+    новее него в счёт не идут. Сборка выходит не на каждый выпуск, и без этой границы
+    человек на последней доступной сборке копил бы отставание, которое нечем закрыть.
+    Граница названа, но не разобрана — тоже 0."""
     mine = parse_version(version)
     if not mine:
         return 0
-    return sum(1 for r in RELEASES if parse_version(r) > mine)
+    if available is None:
+        return sum(1 for r in RELEASES if parse_version(r) > mine)
+    top = parse_version(available)
+    return sum(1 for r in RELEASES if mine < parse_version(r) <= top)
 
 
 def is_newer(candidate: str, current: str) -> bool:

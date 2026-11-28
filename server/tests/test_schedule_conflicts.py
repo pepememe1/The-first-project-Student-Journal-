@@ -93,6 +93,45 @@ def test_different_slots_are_not_conflict(client):
     assert _conflicts(client, admin)["count"] == 0
 
 
+def test_overlapping_intervals_in_different_slots_are_conflicts(client):
+    admin = make_admin(client)
+    _set(client, admin, group="ИС-21", week=1, day="Пнд", pair_no=1,
+         subject="Математика", teacher="Иванов И.И.", room="101", time="9:00–10:35")
+    _set(client, admin, group="ИС-22", week=1, day="Пнд", pair_no=2,
+         subject="Физика", teacher="Иванов И.И.", room="101", time="10:20 — 11:55")
+
+    items = _conflicts(client, admin)["items"]
+    assert {item["kind"] for item in items} == {"teacher", "room"}
+    assert all(item["groups"] == ["ИС-21", "ИС-22"] for item in items)
+    assert all(item["pair_numbers"] == [1, 2] for item in items)
+
+
+def test_adjacent_intervals_with_the_same_slot_do_not_conflict(client):
+    admin = make_admin(client)
+    _set(client, admin, group="ИС-21", week=1, day="Пнд", pair_no=1,
+         subject="Математика", teacher="Иванов И.И.", room="101", time="09:00-10:35")
+    _set(client, admin, group="ИС-22", week=1, day="Пнд", pair_no=1,
+         subject="Физика", teacher="Иванов И.И.", room="101", time="10:35-12:10")
+
+    assert _conflicts(client, admin)["items"] == []
+
+
+def test_editor_checks_proposed_time_and_excludes_overlapping_rooms(client):
+    admin = make_admin(client)
+    _set(client, admin, group="ИС-22", week=1, day="Пнд", pair_no=2,
+         subject="Физика", teacher="Иванов И.И.", room="101", time="10:30-12:00")
+    proposed = {"group": "ИС-21", "week": 1, "day": "Пнд", "pair_no": 1, "time": "09:30-11:00"}
+    conflict = client.get("/web/admin/schedule/slot-conflicts", headers=admin, params={
+        **proposed, "subject": "Математика", "teacher": "Иванов И.И.", "room": "101",
+    })
+    assert conflict.status_code == 200, conflict.text
+    assert [item["group"] for item in conflict.json()["teacher"]] == ["ИС-22"]
+
+    rooms = client.get("/web/admin/schedule/free-rooms", headers=admin, params=proposed)
+    assert rooms.status_code == 200, rooms.text
+    assert "101" not in rooms.json()["rooms"]
+
+
 def test_empty_teacher_and_room_never_conflict(client):
     """Незаполненные поля не должны склеиваться в «одного и того же» преподавателя."""
     admin = make_admin(client)

@@ -236,10 +236,10 @@ class Model:
         token = desk_outbox.peek_rebuild_request()
         if token is not None:
             res = local_mirror.rebuild(client=self.prod)
-            if res.get("ok") and not (res.get("deferred") or res.get("superseded")):
+            if res.get("ok") and not any(res.get(k) for k in ("busy", "deferred", "superseded")):
                 desk_outbox.clear_rebuild_request(token)
         self.check_screen_keeps_own_edits()
-        if res.get("ok") and not (res.get("deferred") or res.get("busy")):
+        if res.get("ok") and not any(res.get(k) for k in ("busy", "deferred", "superseded")):
             self.check_cursor_is_honest()
 
     def decide(self, keep_mine=None):

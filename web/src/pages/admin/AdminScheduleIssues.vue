@@ -60,7 +60,9 @@ async function load() {
 onMounted(load)
 
 function slotText(c) {
-  return locale.t('adminScheduleIssues.slot', { week: c.week, day: c.day, pair: c.pair_no })
+  return locale.t('adminScheduleIssues.slot', {
+    week: c.week, day: c.day, pair: c.pair_numbers?.join(', ') || c.pair_no,
+  })
 }
 
 // Человеческое описание проблемы — именно оно раскрывается по клику. Два ПОЛНЫХ

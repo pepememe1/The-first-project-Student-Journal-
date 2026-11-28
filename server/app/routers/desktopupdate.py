@@ -26,6 +26,8 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 import desktop_update as DU        # noqa: E402
 
+from .. import client_app          # noqa: E402
+
 router = APIRouter(prefix="/desktop", tags=["desktop-update"])
 
 _SERVER_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -50,6 +52,22 @@ def load_manifest() -> dict:
         return {}
 
 
+def remember_available() -> dict:
+    """Прочитать манифест и запомнить, до какой версии программа может обновиться.
+
+    По этой версии `client_app` считает отставание программы. Зовут запуск сервера и
+    сама ручка манифеста: свежая выкладка доходит до счёта с первой же проверкой
+    обновлений, без чтения файла на остальных запросах."""
+    man = load_manifest()
+    full = man.get("full")
+    name = full.get("file") if isinstance(full, dict) else None
+    present = (isinstance(name, str) and name.lower().endswith(".exe")
+               and not any(sep in name for sep in ("/", "\\", ":"))
+               and os.path.isfile(os.path.join(DOWNLOADS_DIR, DU.UPDATES_DIR_NAME, name)))
+    client_app.note_available("exe", man.get("version") if present else "")
+    return man
+
+
 @router.get("/updates")
 def desktop_updates():
     """Манифест последней сборки десктопа.
@@ -58,7 +76,7 @@ def desktop_updates():
     ходит на тот же адрес, с которого уже синхронизируется, и абсолютный URL здесь
     означал бы вторую копию правды об адресе сервера — на переезде она разъедется.
     """
-    man = load_manifest()
+    man = remember_available()
     if not man.get("version"):
         return JSONResponse({"message": "no update available"})
     return JSONResponse(man)

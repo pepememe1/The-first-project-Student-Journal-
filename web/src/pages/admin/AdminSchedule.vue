@@ -311,7 +311,7 @@ async function checkSlot(day, slot, op) {
   try {
     const r = (await adminApi.slotConflicts({
       group: group.value, week: week.value, day, pair_no: slot,
-      room: op.room, teacher: op.teacher, subject: op.subject,
+      room: op.room, teacher: op.teacher, subject: op.subject, time: op.time,
     })).data
     const clash = (r.room?.length || 0) + (r.teacher?.length || 0)
     if (clash) {
@@ -338,17 +338,28 @@ const form = reactive({ day: 'Пнд', slot: 1, subject: '', room: '', teacher: 
 // Считает сервер по расписанию всего колледжа (`schedule_conflicts.free_rooms`).
 const freeRooms = ref([])
 const freeRoomsPartial = ref(false)
-async function loadFreeRooms() {
+watch(() => [showForm.value, group.value, week.value, form.day, form.slot, form.time],
+  ([open, currentGroup, currentWeek, day, slot, time], _, onCleanup) => {
   freeRooms.value = []
-  try {
-    const r = (await adminApi.freeRooms({
-      group: group.value, week: week.value, day: form.day, pair_no: form.slot,
-    })).data
-    freeRooms.value = r.rooms || []
-    freeRoomsPartial.value = Boolean(r.building)
-  } catch { /* подсказка не критична — поле работает и без неё */ }
-}
-watch(() => [showForm.value, form.day, form.slot], ([open]) => { if (open) loadFreeRooms() })
+  freeRoomsPartial.value = false
+  if (!open) return
+  let cancelled = false
+  const timer = setTimeout(async () => {
+    try {
+      const r = (await adminApi.freeRooms({
+        group: currentGroup, week: currentWeek, day, pair_no: slot,
+        time: time.trim() || timeForSlot(slot),
+      })).data
+      if (cancelled) return
+      freeRooms.value = r.rooms || []
+      freeRoomsPartial.value = Boolean(r.building)
+    } catch { /* подсказка не критична — поле работает и без неё */ }
+  }, 250)
+  onCleanup(() => {
+    cancelled = true
+    clearTimeout(timer)
+  })
+})
 
 // Предмет выбран/сменился → преподаватель подставляется автоматом из назначения.
 // Не найдено назначения — поле остаётся пустым (не блокирует сохранение: расписание
@@ -380,6 +391,7 @@ function openEdit(day, slot) {
   const subject = c.subject || c.raw || ''
   Object.assign(form, {
     day, slot, subject, room: c.room || '',
+    time: c.time || timeForSlot(slot),
     teacher: teacherBySubject.value[subject]?.name || c.teacher || '', origin: { day, slot },
   })
   showForm.value = true

@@ -1,8 +1,8 @@
 """
 schedule_conflicts.py — сверка расписаний: поиск накладок.
 
-Накладка — это когда один преподаватель (или одна аудитория) в ОДИН слот
-(неделя · день · номер пары) занят РАЗНЫМИ занятиями у разных групп.
+Накладка — это когда у разных групп занятия одного преподавателя или аудитории
+пересекаются по времени. Если время не разобрано, сравниваем номер пары.
 
 ⚠️ Слово «разными» здесь несущее, и это выяснилось на живых данных портала. Наивное
 правило «несколько групп в одном слоте = накладка» дало на реальном расписании ВСГУТУ
@@ -30,12 +30,76 @@ schedule_conflicts.py — сверка расписаний: поиск накл
 (`routers.web._apply_overrides`). Дублировать его здесь нельзя: разъехавшись, проверка
 начнёт искать накладки в расписании, которого никто не видит.
 """
+import re
+from dataclasses import dataclass
+from itertools import combinations
+
 from . import schedule_web
 from .models import ScheduleJointMark, ScheduleOverride, joint_mark_id
 
 #Порядок дней для сортировки выдачи: админу удобнее читать проблемы по расписанию, а
 #не в случайном порядке словаря.
 _DAY_ORDER = {d: i for i, d in enumerate(["Пнд", "Втр", "Срд", "Чтв", "Птн", "Сбт"])}
+_TIME_RANGE = re.compile(r"\s*([0-9]{1,2}):([0-9]{2})\s*[-–—]\s*([0-9]{1,2}):([0-9]{2})\s*")
+
+
+def _interval(value: str) -> tuple[int, int] | None:
+    match = _TIME_RANGE.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
+        return None
+    h1, m1, h2, m2 = map(int, match.groups())
+    start, end = h1 * 60 + m1, h2 * 60 + m2
+    if h1 >= 24 or h2 >= 24 or m1 >= 60 or m2 >= 60 or start >= end:
+        return None
+    return start, end
+
+
+@dataclass(frozen=True)
+class _Slot:
+    number: int
+    interval: tuple[int, int] | None
+
+    def overlaps(self, other: "_Slot") -> bool:
+        if self.interval is None or other.interval is None:
+            return self.number == other.number
+        return max(self.interval[0], other.interval[0]) < min(self.interval[1], other.interval[1])
+
+    def same_time(self, other: "_Slot") -> bool:
+        if self.interval is None or other.interval is None:
+            return self.number == other.number
+        return self.interval == other.interval
+
+
+@dataclass(frozen=True)
+class _Booking:
+    slot: _Slot
+    group: str
+    subject: str
+    signature: tuple[str, str]
+
+
+def _overlapping(bookings: list[_Booking]):
+    """Сортировка по началу и перебор только занятий, которые ещё идут."""
+    known = []
+    slots: dict[int, list[_Booking]] = {}
+    for booking in bookings:
+        interval = booking.slot.interval
+        if interval is not None:
+            known.append((interval[0], interval[1], booking))
+        slots.setdefault(booking.slot.number, []).append(booking)
+
+    active: list[tuple[int, _Booking]] = []
+    for start, end, current in sorted(known, key=lambda item: item[:2]):
+        active = [(stop, other) for stop, other in active if stop > start]
+        for _, other in active:
+            yield other, current
+        active.append((end, current))
+
+    for same_slot in slots.values():
+        if any(item.slot.interval is None for item in same_slot):
+            for first, second in combinations(same_slot, 2):
+                if first.slot.interval is None or second.slot.interval is None:
+                    yield first, second
 
 
 def _norm(value: str) -> str:
@@ -57,7 +121,7 @@ def _iter_slots(merged: dict):
                     pair_no = int(lesson.get("pair_no") or 0)
                 except (TypeError, ValueError):
                     continue
-                yield week, day, pair_no, lesson
+                yield week, day, _Slot(pair_no, _interval(lesson.get("time", ""))), lesson
 
 
 def merged_schedules(db) -> tuple:
@@ -74,7 +138,7 @@ def merged_schedules(db) -> tuple:
     names |= {r[0] for r in rows if r[0]}
 
     out = {}
-    for name in names:
+    for name in sorted(names):
         gs = snap.groups.get(name) if snap is not None else None
         merged = _apply_overrides(db, name, gs.to_dict() if gs is not None else None)
         if merged:
@@ -93,11 +157,11 @@ def find_conflicts(db) -> dict:
     schedules, building = merged_schedules(db)
     joint = _joint_ids(db)
 
-    #(kind, week, day, pair, значение) → {"groups": {...}, "sigs": {...}, "subjects": {...}}
-    buckets: dict = {}
+    # Сначала собираем занятия по ресурсу внутри одного дня.
+    buckets: dict[tuple[str, int, str, str], list[_Booking]] = {}
     labels: dict = {}                 #исходное написание значения — для показа админу
     for group, sched in schedules.items():
-        for week, day, pair_no, lesson in _iter_slots(sched):
+        for week, day, slot, lesson in _iter_slots(sched):
             subject = _norm(lesson.get("subject"))
             teacher = _norm(lesson.get("teacher"))
             room = _norm(lesson.get("room"))
@@ -108,43 +172,33 @@ def find_conflicts(db) -> dict:
                                           ("room", room, lesson.get("room"), (subject, teacher))):
                 if not value:
                     continue          #пустое поле ни с чем конфликтовать не может
-                key = (kind, week, day, pair_no, value)
+                key = (kind, week, day, value)
                 labels.setdefault(key, (raw or "").strip())
-                b = buckets.setdefault(key, {"groups": set(), "sigs": set(), "subjects": set()})
-                b["groups"].add(group)
-                b["sigs"].add(sig)
-                b["subjects"].add((lesson.get("subject") or "").strip())
+                buckets.setdefault(key, []).append(
+                    _Booking(slot, group, (lesson.get("subject") or "").strip(), sig))
 
     items = []
-    for key, b in buckets.items():
-        groups, sigs = b["groups"], b["sigs"]
-        if len(groups) < 2:
-            continue
-        #⚠️ ГЛАВНЫЙ ФИЛЬТР. Несколько групп на одной паре — это НОРМА, а не ошибка:
-        #совместная лекция и подгруппы одного курса (К65/1 и К65/2) в реальном
-        #расписании ВСГУТУ дают 97% всех совпадений. Проверка на живых данных портала
-        #давала 638 «проблем», из которых 622 были обычными общими парами — такой
-        #список админ просто перестал бы открывать.
-        #
-        #Настоящая накладка — когда занятия РАЗНЫЕ: преподаватель в одно время ведёт
-        #разные предметы или сидит в разных аудиториях (физически невозможно), либо в
-        #одной аудитории идут два разных занятия. Одинаковая подпись = одна пара.
-        if len(sigs) < 2:
-            continue
-        kind, week, day, pair_no, value = key
-        mark_id = joint_mark_id(kind, week, day, pair_no, value)
-        if mark_id in joint:
-            continue                  #помечено как совместная пара — это не ошибка
-        items.append({
-            "id": mark_id,            #он же ключ, которым админ пометит слот совместным
-            "kind": kind,
-            "value": labels.get(key, value),
-            "week": week,
-            "day": day,
-            "pair_no": pair_no,
-            "groups": sorted(groups),
-            "subjects": sorted(s for s in b["subjects"] if s),
-        })
+    for key, bookings in buckets.items():
+        kind, week, day, value = key
+        conflicts: dict[int, set[_Booking]] = {}
+        for first, second in _overlapping(bookings):
+            if first.group == second.group:
+                continue
+            # Совместная пара имеет ту же подпись и то же время.
+            if first.signature == second.signature and first.slot.same_time(second.slot):
+                continue
+            anchor = min(first.slot.number, second.slot.number)
+            conflicts.setdefault(anchor, set()).update((first, second))
+        for pair_no, affected in conflicts.items():
+            mark_id = joint_mark_id(kind, week, day, pair_no, value)
+            if mark_id not in joint:
+                items.append({
+                    "id": mark_id, "kind": kind, "value": labels[key],
+                    "week": week, "day": day, "pair_no": pair_no,
+                    "pair_numbers": sorted({entry.slot.number for entry in affected}),
+                    "groups": sorted({entry.group for entry in affected}),
+                    "subjects": sorted({entry.subject for entry in affected if entry.subject}),
+                })
 
     items.sort(key=lambda c: (c["week"], _DAY_ORDER.get(c["day"], 9),
                               c["pair_no"], c["kind"], c["value"]))
@@ -152,7 +206,8 @@ def find_conflicts(db) -> dict:
 
 
 def slot_conflicts(db, editing_group: str, week, day: str, pair_no,
-                   room: str = "", teacher: str = "", subject: str = "") -> dict:
+                   room: str = "", teacher: str = "", subject: str = "",
+                   lesson_time: str = "") -> dict:
     """Накладки ОДНОГО слота против ДРУГИХ групп — для живой проверки при переносе пары.
 
     Редактор дёргает это сразу после drag-drop: черновик ещё не сохранён, поэтому
@@ -171,30 +226,32 @@ def slot_conflicts(db, editing_group: str, week, day: str, pair_no,
         return {"building": building, "room": [], "teacher": []}
 
     room_n, teacher_n, subject_n = _norm(room), _norm(teacher), _norm(subject)
+    proposed = _Slot(pair_no, _interval(lesson_time))
     room_hits, teacher_hits = [], []
     for g, sched in schedules.items():
         if g == editing_group:
             continue                          #сам с собой не конфликтует
-        for w, d, pn, lesson in _iter_slots(sched):
-            if w != week or d != day or pn != pair_no:
+        for w, d, slot, lesson in _iter_slots(sched):
+            if w != week or d != day or not proposed.overlaps(slot):
                 continue
             o_room, o_teacher = _norm(lesson.get("room")), _norm(lesson.get("teacher"))
             o_subject = _norm(lesson.get("subject"))
-            same_lesson = (o_subject == subject_n)
+            same_lesson = o_subject == subject_n and proposed.same_time(slot)
+            anchor = min(pair_no, slot.number)
             info = {"group": g, "subject": lesson.get("subject") or "",
                     "teacher": lesson.get("teacher") or "", "room": lesson.get("room") or ""}
             #Аудитория занята другим занятием: тот же кабинет, но пара не та же.
             if room_n and o_room == room_n and not (same_lesson and o_teacher == teacher_n):
-                if joint_mark_id("room", week, day, pair_no, room) not in joint:
+                if joint_mark_id("room", week, day, anchor, room) not in joint:
                     room_hits.append(info)
             #Преподаватель ведёт в это же время другое занятие.
             if teacher_n and o_teacher == teacher_n and not (same_lesson and o_room == room_n):
-                if joint_mark_id("teacher", week, day, pair_no, teacher) not in joint:
+                if joint_mark_id("teacher", week, day, anchor, teacher) not in joint:
                     teacher_hits.append(info)
     return {"building": building, "room": room_hits, "teacher": teacher_hits}
 
 
-def free_rooms(db, editing_group: str, week, day: str, pair_no) -> dict:
+def free_rooms(db, editing_group: str, week, day: str, pair_no, lesson_time: str = "") -> dict:
     """Аудитории, свободные в этот слот, — подсказка при замене пары (21.10.2026).
 
     Предложение «оптимизатор замен» (паросочетания, CP-SAT) упирается в данные: у нас нет
@@ -211,13 +268,14 @@ def free_rooms(db, editing_group: str, week, day: str, pair_no) -> dict:
         return {"building": building, "rooms": []}
     seen: dict = {}
     busy: set = set()
+    proposed = _Slot(pair_no, _interval(lesson_time))
     for g, sched in schedules.items():
-        for w, d, pn, lesson in _iter_slots(sched):
+        for w, d, slot, lesson in _iter_slots(sched):
             room = (lesson.get("room") or "").strip()
             if not room:
                 continue
             seen.setdefault(_norm(room), room)
-            if g != editing_group and w == week and d == day and pn == pair_no:
+            if g != editing_group and w == week and d == day and proposed.overlaps(slot):
                 busy.add(_norm(room))
     rooms = sorted((shown for n, shown in seen.items() if n not in busy), key=str.lower)
     return {"building": building, "rooms": rooms}

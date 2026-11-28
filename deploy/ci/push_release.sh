@@ -43,7 +43,11 @@ for part in "$server" "$web"; do
   fi
 done
 if ! python3 college_clock.py; then
-  echo "::error title=Выкладка отложена::В колледже идут пары или до начала меньше часа. Повтори задачу выкладки в разрешённое окно."
-  exit 75
+  if [ "${GITHUB_EVENT_NAME:-}" != "workflow_dispatch" ] ||
+     [ "${GB_DEPLOY_DURING_CLASS_SHA:-}" != "$SHA_COMMIT" ]; then
+    echo "::error title=Выкладка отложена::В колледже идут пары или до начала меньше часа. Повтори задачу выкладки в разрешённое окно."
+    exit 75
+  fi
+  echo "::notice title=Выкладка в учебное окно::Оператор разрешил ручную выкладку коммита $SHA_COMMIT."
 fi
 "${SSH[@]}" "$HOST" "deploy $SHA_COMMIT $SHA" < "$ART"

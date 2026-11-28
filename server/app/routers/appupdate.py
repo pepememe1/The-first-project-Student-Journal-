@@ -7,7 +7,9 @@ appupdate.py — OTA-обновления мобильного приложен�
 
 Бандлы и манифест latest.json лежат в каталоге GRADEBOOK_OTA_DIR (по умолчанию
 server/ota_bundles/). Формат latest.json:
-    {"version": "1.0.1", "file": "1.0.1.zip", "checksum": "<sha256-hex>"}
+    {"version": "1.0.1", "file": "1.0.1.zip", "checksum": "<sha256-hex>", "release": "4.1.6"}
+`release` — выпуск продукта, из которого собран веб-слой; в подпись не входит и телефону
+не отдаётся, по нему сервер считает отставание приложения (`remember_available`).
 URL бандла подставляется от адреса текущего запроса — работает и на проде, и локально.
 
 ━━ ПОФАЙЛОВОЕ (ДЕЛЬТА) ОБНОВЛЕНИЕ, 12.08.2026 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -46,6 +48,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 import ota_files
+
+from .. import client_app
 
 router = APIRouter(prefix="/app", tags=["app-update"])
 
@@ -145,10 +149,25 @@ def maintenance_state():
     return maintenance.public_view()
 
 
+def remember_available():
+    """Прочитать манифест бандла и запомнить, какого выпуска веб-слой в нём лежит.
+
+    Телефон называет серверу выпуск своего веб-слоя, а обновляется он этим бандлом:
+    выше его выпуска телефону не подняться, и отставание считается до него
+    (`client_app`). Поле `release` пишет `web/deploy/release-ota.ps1`; в манифесте без
+    него выпуск неизвестен, и телефоны не блокируются. Зовут запуск сервера и ручка."""
+    data = _manifest()
+    data = data if isinstance(data, dict) else {}
+    name = data.get("file")
+    present = bool(data.get("version")) and isinstance(name, str) and _bundle_path(name) is not None
+    client_app.note_available("apk", data.get("release") if present else "")
+    return data
+
+
 @router.api_route("/updates", methods=["GET", "POST"])
 def updates(request: Request):
     """Манифест последнего бандла для Capgo. Нет бандла → «нечего обновлять»."""
-    data = _manifest()
+    data = remember_available()
     if not data or not data.get("version") or not data.get("file"):
         return JSONResponse({"message": "no update available"})
     base = str(request.base_url).rstrip("/")

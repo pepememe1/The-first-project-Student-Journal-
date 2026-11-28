@@ -105,10 +105,11 @@ export const flushing = ref(false)
  * полёта не пытается догнать уже ушедший запрос — оно превращается в СЛЕДУЮЩУЮ
  * операцию, которая уйдёт, когда станет известен настоящий id занятия.
  */
-let inFlight = null            // { key, rev } — что именно сейчас в сети
+let inFlight = null            // { key, rev, owner } — что именно сейчас в сети
 //Временные занятия, которые человек удалил, пока их создание летело на сервер.
 //Настоящего id ещё нет, поэтому удаление ждёт его здесь.
-const deleteAfterCreate = new Set()
+const visibleQueue = { pending, rejected, login: '', deleteAfterCreate: new Set() }
+let activeFlush = null
 
 export const pendingCount = computed(() => pending.value.length)
 
@@ -177,35 +178,20 @@ export const storageFailed = ref(false)
  * своё» (при сломанном диске память свежее) против «сменился человек» (читать обязаны,
  * иначе чужие оценки окажутся на чужом экране — см. O02 ниже).
  */
-let loadedFor = ''
-
-function load(key, target) {
-  const login = currentLogin()
+function load(key, target, login) {
   if (!login) { target.value = []; return }
   //Диск не подтверждён, и это ТОТ ЖЕ человек — в памяти правда свежее. Перечитать
   //значило бы своими руками стереть его работу пустотой.
   //⚠️ При СМЕНЕ владельца перечитываем всё равно, и работа прежнего в этот момент
   //теряется. Цена названа честно: показать её новому человеку нельзя, а держать
   //невидимой в памяти — значит однажды отправить чужую оценку от его имени.
-  if (storageFailed.value && login === loadedFor && target.value.length) return
+  if (storageFailed.value && login === visibleQueue.login && target.value.length) return
   try {
     target.value = JSON.parse(localStorage.getItem(key + login) || '[]')
   } catch {
     target.value = []
   }
 }
-
-/**
- * Владелец, которому принадлежит ИДУЩАЯ выгрузка. Пусто — выгрузки нет.
- *
- * 🔥 ЗАЧЕМ ОТДЕЛЬНАЯ ПЕРЕМЕННАЯ, А НЕ `currentLogin()` (находка ревью O02). Ответ
- * сервера приходит ПОЗЖЕ отправки, и между этими моментами человек успевает выйти, а
- * на общем компьютере колледжа — войти под другим. `save()` спрашивал логин В МОМЕНТ
- * ЗАПИСИ, то есть поздний отказ по запросу A дописывал ФИО и оценку A в очередь
- * отклонённых у B: чужая фамилия с чужим баллом появлялась на экране человека, который
- * этого не делал. Пока выгрузка идёт, все записи адресуются ТОМУ, чьи это данные.
- */
-let flushOwner = ''
 
 // Надёжное зеркало очереди (W-13в). Пусто — зеркала нет (сайт, старый APK без плагина).
 let durable = null
@@ -244,8 +230,8 @@ export async function restoreFromDurable() {
   return restored
 }
 
-function save(key, source) {
-  const login = flushOwner || currentLogin()
+function save(key, source, queue = visibleQueue) {
+  const { login } = queue
   if (!login) return false
   //Зеркало — до основной записи и независимо от неё: если локальное хранилище
   //отказало, работа преподавателя переживёт перезапуск хотя бы в зеркале.
@@ -254,10 +240,12 @@ function save(key, source) {
     localStorage.setItem(key + login, JSON.stringify(source.value))
     //Запись прошла — прежняя беда позади, и плашку пора убрать. Гасим только на
     //удачной записи: «кажется, стало лучше» тут неотличимо от «стало хуже молча».
-    storageFailed.value = false
+    if (queue === visibleQueue) storageFailed.value = false
+    else queue.unsaved = false
     return true
   } catch {
-    storageFailed.value = true
+    if (queue === visibleQueue) storageFailed.value = true
+    else queue.unsaved = true
     return false
   }
 }
@@ -265,17 +253,39 @@ function save(key, source) {
 /** Перечитать очередь текущего пользователя (после входа/смены аккаунта). */
 export function reloadOutbox() {
   const login = currentLogin()
-  //Сменился человек — прежний флаг к нему не относится: у него своя запись и свой диск.
-  if (login !== loadedFor) storageFailed.value = false
-  load(LS_PREFIX, pending)
-  load(LS_REJECTED, rejected)
-  loadedFor = login
+  if (activeFlush && login === visibleQueue.login) return
+  if (login !== visibleQueue.login) {
+    // Поздний ответ должен обработать обе части очереди прежнего владельца.
+    // Видимые списки и новые правки тем временем уже принадлежат новой сессии.
+    if (activeFlush?.queue === visibleQueue) {
+      activeFlush.queue = {
+        login: visibleQueue.login, pending: ref(pending.value), rejected: ref(rejected.value),
+        deleteAfterCreate: visibleQueue.deleteAfterCreate, unsaved: storageFailed.value,
+      }
+    }
+    storageFailed.value = false
+    visibleQueue.deleteAfterCreate = new Set()
+    if (activeFlush?.queue.login === login) {
+      const { pending: saved, rejected: refused, deleteAfterCreate, unsaved } = activeFlush.queue
+      pending.value = saved.value
+      rejected.value = refused.value
+      visibleQueue.deleteAfterCreate = deleteAfterCreate
+      visibleQueue.login = login
+      storageFailed.value = unsaved
+      activeFlush.queue = visibleQueue
+      return
+    }
+  }
+  load(LS_PREFIX, pending, login)
+  load(LS_REJECTED, rejected, login)
+  visibleQueue.login = login
 }
 reloadOutbox()
 
-function persist() {
+function persist(queue = visibleQueue) {
+  const { pending } = queue
   pending.value = [...pending.value].sort((a, b) => a.seq - b.seq)
-  return save(LS_PREFIX, pending)
+  return save(LS_PREFIX, pending, queue)
 }
 
 /**
@@ -286,7 +296,8 @@ function persist() {
  * очереди, а при обрыве посередине оставил бы не то, что человек видел на экране.
  * Хранить надо намерение, а не историю нажатий.
  */
-function enqueue(kind, key, payload) {
+function enqueue(kind, key, payload, queue = visibleQueue) {
+  const { pending } = queue
   const prev = pending.value.find((e) => e.key === key)
   const rest = pending.value.filter((e) => e.key !== key)
   rest.push({
@@ -306,7 +317,7 @@ function enqueue(kind, key, payload) {
   //Ключ возвращаем как прежде: на него смотрят вызывающие. Правду о том, легло ли на
   //диск, несёт `storageFailed` — иначе пришлось бы менять контракт у пяти постановщиков
   //ради одного редкого случая, и первый забывший проверить вернул бы дефект обратно.
-  persist()
+  persist(queue)
   return key
 }
 
@@ -419,8 +430,8 @@ export function enqueueLessonDelete(id) {
     //🔥 Занятие уже летит на сервер — «просто убрать из очереди» здесь НЕПРАВДА: оно
     //там появится, а удалять будет нечем. Запоминаем намерение и исполним его, как
     //только сервер вернёт настоящий id.
-    if (inFlight && inFlight.key === `lesson.create|${id}`) {
-      deleteAfterCreate.add(id)
+    if (inFlight?.owner === visibleQueue.login && inFlight.key === `lesson.create|${id}`) {
+      visibleQueue.deleteAfterCreate.add(id)
     }
     pending.value = pending.value.filter((e) => !referencesLesson(e, id))
     persist()
@@ -494,16 +505,17 @@ export function dismissRejected(key) {
 export function clearOutbox() {
   pending.value = []
   rejected.value = []
-  deleteAfterCreate.clear()
+  visibleQueue.deleteAfterCreate.clear()
   save(LS_PREFIX, pending)
   save(LS_REJECTED, rejected)
 }
 
-function reject(entry, reason, conflict = null) {
+function reject(entry, reason, conflict = null, queue = visibleQueue) {
+  const { rejected } = queue
   const item = { ...entry, reason, rejectedAt: Date.now() }
   if (conflict) item.conflict = conflict
   rejected.value = [...rejected.value, item]
-  save(LS_REJECTED, rejected)
+  save(LS_REJECTED, rejected, queue)
 }
 
 // ───────────────────────── отправка ─────────────────────────
@@ -518,24 +530,25 @@ function reject(entry, reason, conflict = null) {
 let sender = null
 export function setSender(fn) { sender = fn }
 
-async function send(entry) {
+async function send(entry, owner) {
   if (sender) return sender(entry)
   const { api } = await import('./client.js')
   const p = entry.payload
+  const config = { gbOutboxMatchesOwner: () => currentLogin() === owner }
   switch (entry.kind) {
     case 'grade':
-      return api.post('/web/teacher/grade', p)
+      return api.post('/web/teacher/grade', p, config)
     case 'lesson.create':
-      return api.post('/web/teacher/lesson', lessonCreateBody(p))
+      return api.post('/web/teacher/lesson', lessonCreateBody(p), config)
     case 'lesson.update': {
       const body = { ...p }
       delete body.id
-      return api.put(`/web/teacher/lesson/${encodeURIComponent(p.id)}`, body)
+      return api.put(`/web/teacher/lesson/${encodeURIComponent(p.id)}`, body, config)
     }
     case 'lesson.delete':
-      return api.delete(`/web/teacher/lesson/${encodeURIComponent(p.id)}`)
+      return api.delete(`/web/teacher/lesson/${encodeURIComponent(p.id)}`, config)
     case 'term':
-      return api.post('/web/teacher/term-grade', p)
+      return api.post('/web/teacher/term-grade', p, config)
     default:
       throw new Error(`неизвестный тип записи: ${entry.kind}`)
   }
@@ -546,7 +559,8 @@ async function send(entry) {
  * Сразу и с сохранением: оборвись связь на следующем запросе, оценки уже знают, куда
  * им идти, и не будут вечно биться о несуществующий `tmp:…`.
  */
-function remapTempId(tempId, realId) {
+function remapTempId(tempId, realId, queue) {
+  const { pending } = queue
   for (const e of pending.value) {
     if (e.kind === 'grade' && e.payload.lesson_id === tempId) {
       e.payload.lesson_id = realId
@@ -557,7 +571,7 @@ function remapTempId(tempId, realId) {
       e.key = `${e.kind}|${realId}`
     }
   }
-  persist()
+  persist(queue)
 }
 
 /**
@@ -576,22 +590,25 @@ export async function flushOutbox() {
   //записи в хранилище идут именно ему, а смена аккаунта останавливает выгрузку.
   const owner = currentLogin()
   if (!owner) return { sent: 0, failed: 0, rejected: 0 }
-  flushOwner = owner
+  const flight = { queue: visibleQueue }
+  activeFlush = flight
 
   flushing.value = true
   const stats = { sent: 0, failed: 0, rejected: 0 }
   try {
     for (const entry of [...pending.value].sort((a, b) => a.seq - b.seq)) {
       // Запись могли переписать или удалить, пока шёл предыдущий запрос.
-      if (!pending.value.includes(entry)) continue
+      if (!flight.queue.pending.value.includes(entry)) continue
       //🔒 Аккаунт сменился, пока мы ждали предыдущий ответ — останавливаемся. Очередь
       //A не имеет права уезжать под токеном B: это была бы запись данных A от имени
       //другого человека, и на сервере она выглядела бы совершенно законной.
       if (currentLogin() !== owner) break
       const sentRev = entry.rev ?? 0
-      inFlight = { key: entry.key, rev: sentRev }
+      inFlight = { key: entry.key, rev: sentRev, owner }
       try {
-        const resp = await send(entry)
+        const resp = await send(entry, owner)
+        const queue = flight.queue
+        const { pending, deleteAfterCreate } = queue
         //🔑 СНАЧАЛА разбираемся, что произошло с записью ПОКА мы ждали ответ, и только
         //потом убираем её из очереди. Прежний порядок («убрали, потом разобрались»)
         //и терял правку: она была применена к объекту, которого уже нет в очереди.
@@ -600,22 +617,22 @@ export async function flushOutbox() {
         if (entry.kind === 'lesson.create') {
           const realId = resp?.data?.id
           if (realId) {
-            remapTempId(entry.payload.__tempId, realId)
+            remapTempId(entry.payload.__tempId, realId, queue)
             //Занятие удалили, пока оно летело: теперь id известен — удаляем по-настоящему.
             if (deleteAfterCreate.delete(entry.payload.__tempId)) {
-              enqueue('lesson.delete', `lesson.delete|${realId}`, { id: realId })
+              enqueue('lesson.delete', `lesson.delete|${realId}`, { id: realId }, queue)
             } else if (changed) {
               //Человек поправил занятие, пока летело создание. Сервер сохранил прежние
               //поля — досылаем правку отдельной операцией, уже по настоящему id.
               const body = { ...entry.payload }
               delete body.__tempId
-              enqueue('lesson.update', `lesson.update|${realId}`, { id: realId, ...body })
+              enqueue('lesson.update', `lesson.update|${realId}`, { id: realId, ...body }, queue)
             }
           } else {
             // Сервер принял, но id не вернул — редкость, однако тогда оценки по этому
             // занятию отправить некуда. Честно признаём это, а не шлём их в никуда.
             dropDependents(entry.payload.__tempId,
-              'занятие создано, но сервер не вернул его номер')
+              'занятие создано, но сервер не вернул его номер', queue)
             deleteAfterCreate.delete(entry.payload.__tempId)
           }
         }
@@ -627,9 +644,11 @@ export async function flushOutbox() {
         //созданием занятия (`enqueueLessonUpdate` по временному id), и именно он выше.
         //Дописать сюда «на всякий случай» ещё одну ветку значило бы отправить оценку
         //дважды и завести код, который невозможно ни проверить, ни отладить.
-        persist()
+        persist(queue)
         stats.sent += 1
       } catch (err) {
+        const queue = flight.queue
+        const { pending } = queue
         const status = err?.response?.status
         if (!status) {
           // Ответа нет — связь опять пропала. Прекращаем: остальное ждёт следующего
@@ -644,7 +663,7 @@ export async function flushOutbox() {
           // пока человек войдёт заново.
           entry.tries += 1
           entry.lastError = `HTTP ${status}`
-          persist()
+          persist(queue)
           break
         }
         if (status >= 400 && status < 500 && !TRANSIENT_4XX.has(status)) {
@@ -657,13 +676,13 @@ export async function flushOutbox() {
           const conflict = status === 409 && detail && typeof detail === 'object'
             && detail.code === 'conflict' ? { server: detail.server || {} } : null
           reject(entry, conflict ? (detail.message || 'конфликт') : (detail || `HTTP ${status}`),
-            conflict)
+            conflict, queue)
           stats.rejected += 1
           if (entry.kind === 'lesson.create') {
             stats.rejected += dropDependents(entry.payload.__tempId,
-              'занятие не создано, оценка по нему не имеет смысла')
+              'занятие не создано, оценка по нему не имеет смысла', queue)
           }
-          persist()
+          persist(queue)
           continue
         }
         // 5xx, 408, 425, 429 — сервер жив, но сейчас не может. Пробуем ещё, но не
@@ -672,25 +691,25 @@ export async function flushOutbox() {
         entry.lastError = `HTTP ${status}`
         if (entry.tries >= MAX_TRIES) {
           pending.value = pending.value.filter((e) => e !== entry)
-          reject(entry, `сервер не принял после ${MAX_TRIES} попыток (HTTP ${status})`)
+          reject(entry, `сервер не принял после ${MAX_TRIES} попыток (HTTP ${status})`, null, queue)
           stats.rejected += 1
         } else {
           stats.failed += 1
           stats.transient = true
         }
-        persist()
+        persist(queue)
         break
       }
     }
   } finally {
     inFlight = null
     flushing.value = false
-    flushOwner = ''
+    activeFlush = null
     //Если за время выгрузки вошёл другой человек, в памяти модуля лежит очередь
     //ПРЕДЫДУЩЕГО: перечитываем под нового, иначе его экран покажет чужие записи.
-    if (currentLogin() !== owner) reloadOutbox()
+    if (currentLogin() !== visibleQueue.login) reloadOutbox()
   }
-  if (stats.transient && pending.value.length) scheduleRetry()
+  if (stats.transient && currentLogin() === owner && pending.value.length) scheduleRetry()
   else if (!stats.failed) retryAttempt = 0
   delete stats.transient
   return stats
@@ -743,12 +762,13 @@ export function _retryState(reset = false) {
 }
 
 /** Снять с очереди всё, что ссылалось на несостоявшееся занятие. */
-function dropDependents(tempId, reason) {
+function dropDependents(tempId, reason, queue) {
+  const { pending } = queue
   const doomed = pending.value.filter((e) => referencesLesson(e, tempId))
   if (!doomed.length) return 0
   pending.value = pending.value.filter((e) => !doomed.includes(e))
-  doomed.forEach((e) => reject(e, reason))
-  persist()
+  doomed.forEach((e) => reject(e, reason, null, queue))
+  persist(queue)
   return doomed.length
 }
 

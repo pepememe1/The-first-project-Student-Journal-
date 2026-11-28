@@ -9,8 +9,8 @@
 // Вторая половина того же: остаток очереди A продолжал уезжать уже под сессией B, то
 // есть запись данных одного человека от имени другого.
 //
-// ⚠️ ОБРАТНЫЙ ХОД ПРОВЕРЕН: убрать `flushOwner` из `save()` — краснеет первый тест;
-// убрать проверку `currentLogin() !== owner` в цикле — краснеет второй.
+// В памяти и на диске должны разделяться обе очереди, включая новые изменения B
+// при позднем ответе A и переход A → B → A до окончания запроса.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -103,4 +103,63 @@ test('экран нового человека не показывает оче�
 
   assert.deepEqual(outbox.pending.value, [],
     'в памяти модуля осталась очередь прежнего пользователя')
+})
+
+test('поздний отказ сохраняет обе очереди при правке под другим аккаунтом', async () => {
+  loginAs('bob')
+  outbox.clearOutbox()
+  outbox.enqueueGrade(cell(2, '4'))
+  loginAs('alice')
+  outbox.clearOutbox()
+  outbox.enqueueGrade(cell(1, '5'))
+
+  outbox.setSender(async () => {
+    loginAs('bob')
+    outbox.enqueueGrade(cell(3, '3'))
+    const error = new Error('отказ по правке Алисы')
+    error.response = { status: 422, data: { detail: 'Прежнее занятие удалено' } }
+    throw error
+  })
+  await outbox.flushOutbox()
+  outbox.setSender(null)
+
+  loginAs('alice')
+  assert.deepEqual(outbox.pending.value, [])
+  assert.deepEqual(outbox.rejected.value.map(e => e.payload.name), ['Студент1'])
+  loginAs('bob')
+  assert.deepEqual(outbox.pending.value.map(e => e.payload.name), ['Студент2', 'Студент3'])
+  assert.deepEqual(outbox.rejected.value, [])
+})
+
+test('ответ по созданному занятию обрабатывается в очереди его автора', async () => {
+  loginAs('alice')
+  outbox.clearOutbox()
+  const tempId = outbox.enqueueLessonCreate({ group: 'К01', subject: 'Физика' })
+  outbox.setSender(async () => {
+    outbox.enqueueLessonDelete(tempId)
+    loginAs('bob')
+    outbox.clearOutbox()
+    return { data: { id: 'урок-Алисы' } }
+  })
+  await outbox.flushOutbox()
+  outbox.setSender(null)
+  assert.deepEqual(outbox.pending.value, [])
+  loginAs('alice')
+  assert.deepEqual(outbox.pending.value.map(e => [e.kind, e.payload.id]),
+    [['lesson.delete', 'урок-Алисы']])
+})
+
+test('возврат к тому же автору сохраняет новые правки после позднего ответа', async () => {
+  loginAs('alice')
+  outbox.clearOutbox()
+  outbox.enqueueGrade(cell(1, '5'))
+  outbox.setSender(async () => {
+    loginAs('bob')
+    loginAs('alice')
+    outbox.enqueueGrade(cell(2, '4'))
+    return {}
+  })
+  await outbox.flushOutbox()
+  outbox.setSender(null)
+  assert.deepEqual(outbox.pending.value.map(e => e.payload.name), ['Студент2'])
 })

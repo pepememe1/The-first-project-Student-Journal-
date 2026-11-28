@@ -502,7 +502,7 @@ def admin_schedule_reset(group: str = Query(""), all_: bool = Query(False, alias
 def admin_slot_conflicts(group: str = Query(...), week: int = Query(...),
                          day: str = Query(...), pair_no: int = Query(...),
                          room: str = Query(""), teacher: str = Query(""),
-                         subject: str = Query(""),
+                         subject: str = Query(""), time: str = Query("", max_length=64),
                          user: User = Depends(require_admin), db: Session = Depends(get_db)):
     """Накладки конкретного слота при переносе пары — для подсветки сразу после drag-drop.
 
@@ -510,16 +510,18 @@ def admin_slot_conflicts(group: str = Query(...), week: int = Query(...),
     групп. building=true → снимок портала ещё собирается, проверка неполна."""
     from ... import schedule_conflicts
     return schedule_conflicts.slot_conflicts(db, group, week, day, pair_no,
-                                             room=room, teacher=teacher, subject=subject)
+                                             room=room, teacher=teacher, subject=subject,
+                                             lesson_time=time)
 
 
 @router.get("/admin/schedule/free-rooms")
 def admin_free_rooms(group: str = Query(...), week: int = Query(...), day: str = Query(...),
-                     pair_no: int = Query(...), user: User = Depends(require_admin),
+                     pair_no: int = Query(...), time: str = Query("", max_length=64),
+                     user: User = Depends(require_admin),
                      db: Session = Depends(get_db)):
     """Свободные в этот слот аудитории — подсказка в поле «Аудитория» при замене пары."""
     from ... import schedule_conflicts
-    return schedule_conflicts.free_rooms(db, group, week, day, pair_no)
+    return schedule_conflicts.free_rooms(db, group, week, day, pair_no, lesson_time=time)
 
 
 @router.delete("/admin/schedule/override/{ov_id:path}")

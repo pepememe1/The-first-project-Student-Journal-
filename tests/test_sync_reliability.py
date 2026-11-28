@@ -122,6 +122,26 @@ def test_reconcile_request_survives_deferred_and_new_request(monkeypatch):
     assert cleared == ["second"]
 
 
+def test_busy_reconcile_keeps_request_and_does_not_report_success(monkeypatch):
+    from desktop import local_mirror
+    from sync import sync_runner
+
+    confirmed = []
+    monkeypatch.setattr(local_mirror, "rebuild", lambda client=None: {"ok": True, "busy": True})
+    monkeypatch.setattr(sync_runner.SyncManager, "_rebuild_token", staticmethod(lambda: "queued"))
+    monkeypatch.setattr(sync_runner.SyncManager, "_clear_rebuild_token",
+                        staticmethod(confirmed.append))
+    manager = sync_runner.SyncManager()
+    manager._need_reconcile = True
+    manager._mirror_ok_at = "previous-success"
+
+    manager._mirror_for_vue()
+
+    assert manager._need_reconcile is True
+    assert confirmed == []
+    assert manager._mirror_ok_at == "previous-success"
+
+
 # ── 9. Конфликт оценки перестал быть беззвучным ───────────────────────────────────
 def test_conflict_counter_reaches_the_sync_status():
     """Счётчик конфликтов обязан доезжать до состояния, которое видит интерфейс.

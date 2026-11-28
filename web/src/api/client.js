@@ -74,6 +74,11 @@ export function setMfaSetupHandler(fn) {
 }
 
 api.interceptors.request.use((config) => {
+  // Очередь захватывает владельца до импорта клиента. Перед привязкой токена
+  // ещё раз проверяем, что запрос принадлежит текущему аккаунту и серверу.
+  if (config.gbOutboxMatchesOwner && !config.gbOutboxMatchesOwner()) {
+    throw new axios.CanceledError('outbox owner changed')
+  }
   // Адрес сервера берём динамически на КАЖДЫЙ запрос: в приложении он задаётся в
   // рантайме (экран подключения), поэтому не фиксируем его при создании клиента.
   config.baseURL = getApiBase()
@@ -213,6 +218,7 @@ api.interceptors.response.use(
     // Ответа нет вовсе (сеть недоступна/таймаут) — это офлайн. Ответ с любым кодом,
     // даже 500, наоборот означает, что сервер на связи: различать обязательно, иначе
     // одна серверная ошибка запускала бы отсчёт окна офлайна на исправной сети.
+    if (axios.isCancel(error)) return Promise.reject(error)
     if (!response) noteOffline()
     //Отказ по запросу ПРЕЖНЕЙ сессии — тоже не наш: ни ошибку ему на экран нового
     //человека, ни 401 → refresh чужими токенами (см. выше).

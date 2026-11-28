@@ -28,9 +28,11 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 _lock = threading.Lock()
+_disk_lock = threading.Lock()
 _TTL = 3 * 3600                      # как автo-обновление в десктопе (кэш старше 3ч → рефреш)
 _index: dict = {}                    # category -> {"ts": float, "pairs": [(name, href)]}
 _groups: dict = {}                   # category -> {name: {"ts": float, "data": dict}}
+_fetching: dict[tuple[str, str], object] = {}  # (категория, группа или пусто для индекса)
 
 
 def _parser():
@@ -111,13 +113,27 @@ def _load_index(category: str = "", force: bool = False):
         #Индекс с диска (только программа): отдаём сразу, свежий — в фоне.
         _warm_index_async(category)
         return entry["pairs"]
-    p = _parser()
-    html = p.fetch_text(p.category_index_url(category))
-    pairs = p.list_category_groups_with_course(html, category)
     with _lock:
-        _index[category] = {"ts": time.time(), "pairs": pairs}
-    _persist(category, "index")
-    return pairs
+        key = (category, "")
+        token = _fetching[key] = object()
+    try:
+        p = _parser()
+        html = p.fetch_text(p.category_index_url(category))
+        pairs = p.list_category_groups_with_course(html, category)
+        with _lock:
+            if _fetching.get(key) is not token:
+                return _index.get(category, {}).get("pairs", pairs)
+            _index[category] = {"ts": time.time(), "pairs": pairs}
+        _persist(category, "index")
+        return pairs
+    finally:
+        _finish_fetch(key, token)
+
+
+def _finish_fetch(key: tuple[str, str], token: object) -> None:
+    with _lock:
+        if _fetching.get(key) is token:
+            del _fetching[key]
 
 
 def list_groups(category: str = "") -> list:
@@ -334,21 +350,23 @@ def _full_entry(category: str) -> dict:
     return _full.setdefault(category, {"ts": 0.0, "snap": None, "building": False})
 
 
-def _build_full_bg(category: str):
+def _build_full_bg(category: str, entry: dict):
     try:
         p = _parser()
         snap = p.build_snapshot(category=category)
         with _lock:
-            e = _full_entry(category)
-            e["snap"] = snap
-            e["ts"] = time.time()
-            e.pop("restored", None)
+            if _full.get(category) is not entry:
+                return
+            entry["snap"] = snap
+            entry["ts"] = time.time()
+            entry.pop("restored", None)
         _persist(category, "full")
     except Exception as e:
         print(f"[schedule_web] полный снимок ({category}) не собрался: {e}")
     finally:
         with _lock:
-            _full_entry(category)["building"] = False
+            if _full.get(category) is entry:
+                entry["building"] = False
 
 
 def full_state(category: str = ""):
@@ -361,7 +379,7 @@ def full_state(category: str = ""):
         fresh = snap is not None and (time.time() - e["ts"] < _TTL)
         if not fresh and not e["building"]:
             e["building"] = True
-            threading.Thread(target=_build_full_bg, args=(category,), daemon=True).start()
+            threading.Thread(target=_build_full_bg, args=(category, e), daemon=True).start()
         return snap, e["building"]
 
 
@@ -435,13 +453,14 @@ def invalidate_all() -> None:
     Нужен кнопке «Взять с ВСГУТУ» — форс-обновление основы, поверх которой лежат правки
     администратора. Полный снимок помечаем протухшим (ts=0), но НЕ дёргаем сборку здесь:
     её запустит следующий full_state() в фоне (на одноядерном VPS блокировать нельзя)."""
-    with _lock:
-        _index.clear()
-        _groups.clear()
-        _full.clear()
-    #Снимки на диске — туда же: иначе перезапуск программы вернул бы то, что админ
-    #только что велел выбросить.
-    _drop_disk()
+    # Старая запись на диск должна закончиться до очистки; сеть не держит этот замок.
+    with _disk_lock:
+        with _lock:
+            _index.clear()
+            _groups.clear()
+            _full.clear()
+            _fetching.clear()
+        _drop_disk()
 
 
 def get_group(name: str, category: str = "", force: bool = False,
@@ -477,6 +496,9 @@ def get_group(name: str, category: str = "", force: bool = False,
 
 def _fetch_group(name: str, category: str, force: bool) -> dict | None:
     """Сходить на портал за одной группой и положить в кэш (и на диск, если подключён)."""
+    key = (category, name)
+    with _lock:
+        token = _fetching[key] = object()
     try:
         if force:
             _load_index(category, force=True)   #индекс групп мог устареть — обновляем и его
@@ -489,11 +511,15 @@ def _fetch_group(name: str, category: str, force: bool) -> dict | None:
         html = p.fetch_text(p.category_group_url(category, href))
         data = page_parser(html, name=name, href=href).to_dict()
         with _lock:
+            if _fetching.get(key) is not token:
+                return _groups.get(category, {}).get(name, {}).get("data", data)
             _groups.setdefault(category, {})[name] = {"ts": time.time(), "data": data}
         _persist(category, "groups")
         return data
     except Exception:
         return None
+    finally:
+        _finish_fetch(key, token)
 
 
 def _refresh_group_async(name: str, category: str) -> None:
@@ -546,27 +572,28 @@ def _persist(category: str, part: str) -> None:
     if _disk is None:
         return
     try:
-        with _lock:
-            if part == "index":
-                e = _index.get(category)
-                obj = {"ts": e["ts"], "pairs": [list(x) for x in e["pairs"]]} if e else None
-                snap = None
-            elif part == "groups":
-                obj = {n: {"ts": g["ts"], "data": g["data"]}
-                       for n, g in _groups.get(category, {}).items()}
-                snap = None
-            else:
-                e = _full.get(category) or {}
-                snap, ts = e.get("snap"), e.get("ts")
-                obj = None
-        if part == "full":
-            if snap is None:
-                return
-            #to_dict — вне замка: снимок после сборки не меняется, а сериализация двух
-            #мегабайт под общим замком задержала бы всех, кто читает расписание.
-            obj = {"ts": ts, "snap": snap.to_dict()}
-        if obj is not None:
-            _disk[1](_disk_name(category, part), {"v": 1, "data": obj})
+        with _disk_lock:
+            with _lock:
+                if part == "index":
+                    e = _index.get(category)
+                    obj = {"ts": e["ts"], "pairs": [list(x) for x in e["pairs"]]} if e else None
+                    snap = None
+                elif part == "groups":
+                    obj = {n: {"ts": g["ts"], "data": g["data"]}
+                           for n, g in _groups.get(category, {}).items()}
+                    snap = None
+                else:
+                    e = _full.get(category) or {}
+                    snap, ts = e.get("snap"), e.get("ts")
+                    obj = None
+            if part == "full":
+                if snap is None:
+                    return
+                #to_dict — вне замка: снимок после сборки не меняется, а сериализация двух
+                #мегабайт под общим замком задержала бы всех, кто читает расписание.
+                obj = {"ts": ts, "snap": snap.to_dict()}
+            if obj is not None:
+                _disk[1](_disk_name(category, part), {"v": 1, "data": obj})
     except Exception as e:                                          # noqa: BLE001
         print(f"[schedule_web] снимок {category}/{part} на диск не лёг: {e}")
 

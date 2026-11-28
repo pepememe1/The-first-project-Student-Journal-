@@ -64,6 +64,8 @@ async def lifespan(app: FastAPI):
         except OSError as e:
             log.warning("не удалось убрать старые заглушки Klipy: %s", e)
     events.record("info", "server_start", "сервер запущен")
+    desktopupdate.remember_available()
+    appupdate.remember_available()
     #🎓 ПЕРЕВОД ГРУПП НА НОВЫЙ КУРС — АВТОМАТИЧЕСКИ (06.09.2026, решение Влада: «кнопку
     #ручного перевода на курс нужно убрать, всё делается автоматически»).
     #
