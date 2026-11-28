@@ -532,28 +532,35 @@ def teacher_delete_lesson(lesson_id: str,
 @router.get("/teacher/journal-export")
 def teacher_journal_export(group: str = Query(...), subject: str = Query(...),
                            fmt: str = Query("xlsx"), year: str = Query(""), semester: int = Query(0),
+                           compact: bool = Query(False), preview: bool = Query(False),
                            user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Экспорт журнала (fmt=xlsx|docx) за выбранный семестр. Единый стиль десктопа и
     веба: Times New Roman 14, ч/б, титульная шапка, средний по группе, адаптивная
     ширина (текст не обрезается)."""
+    from .teacher import _teacher_roster
+
     _require("teacher", user)
     cfg = W.load_config(db)
     ty, ts = _resolve_term(cfg, year, semester)
     _teacher_check_assignment(db, user, group, subject, ty, ts)
     tscale = W.teacher_scale(user)
     lessons = W.group_lessons(db, group, subject, year=ty, semester=ts)
+    students, split_info, _ = _teacher_roster(db, user, group, subject, ty, ts)
+    if split_info:
+        owned = split_info["owned_subgroups"]
+        lessons = [lesson for lesson in lessons if not lesson.subgroup or lesson.subgroup in owned]
     rows = []
-    for s in W.students_in_group(db, group):
+    for s in students:
         recs = W.student_records(db, s.surname, s.name, group, student_id=s.id)
         rows.append({"surname": s.surname, "name": s.name, "records": recs,
                      "average": W.average(lessons, recs, cfg, scale=tscale)})
     if fmt == "docx":
         from ... import docx_export
-        data = docx_export.build_journal_docx(group, subject, lessons, rows)
+        data = docx_export.build_journal_docx(group, subject, lessons, rows, compact=compact)
     else:
         from ... import xlsx_export
-        data = xlsx_export.build_journal_xlsx(group, subject, lessons, rows)
-    return _file_response(data, f"Журнал_{group}_{subject}_{ty}_{ts}", fmt)
+        data = xlsx_export.build_journal_xlsx(group, subject, lessons, rows, compact=compact)
+    return _office_response(data, f"Журнал_{group}_{subject}_{ty}_{ts}", fmt, preview)
 
 
 def _compose_name(name_in: str | None, patronymic: str | None) -> tuple:

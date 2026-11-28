@@ -379,6 +379,22 @@ _XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
 _DOCX_MEDIA = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
+def _office_response(data: bytes, base_name: str, fmt: str, preview: bool):
+    if preview:
+        from fastapi.responses import JSONResponse
+        from ...data_transfer import office_tables
+
+        try:
+            tables = office_tables(data, "docx" if fmt == "docx" else "xlsx", preview=True)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+        return JSONResponse({"tables": tables, "title": base_name},
+                            headers={"Cache-Control": "no-store"})
+    response = _file_response(data, base_name, fmt)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 def _file_response(data: bytes, base_name: str, fmt: str):
     from fastapi.responses import Response
     from urllib.parse import quote
@@ -403,6 +419,7 @@ __all__ = [
     "StudentInvite",
     "AuthSession", "ConfigKV", "TermGrade", "ScheduleOverride", "ScheduleJointMark",
     "_final_grade_row", "_ensure_term_open", "_ensure_base_version", "_lock_for_write", "_seq_of",
+    "_office_response",
     "schedule_override_id", "joint_mark_id", "SubjectHours", "subject_hours_id",
     "ZetThreshold", "zet_threshold_id", "NotifyEvent",
     "StudentSubgroup", "student_subgroup_id", "set_user_password", "UserAchievement",

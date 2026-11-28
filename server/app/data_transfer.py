@@ -25,6 +25,7 @@ ZIP, внутри — по файлу на набор данных (`students.js
 • АВТОМАТИЧЕСКОГО ПРИМЕНЕНИЯ. Импорт всегда сначала показывает, что в файле (`inspect`),
   и лишь потом пишет — и только то, что отметили.
 """
+import csv
 import io
 import json
 import zipfile
@@ -161,6 +162,108 @@ def _read_member(z: zipfile.ZipFile, name: str) -> bytes:
     info = z.getinfo(name)
     with z.open(info) as f:
         return f.read(info.file_size + 1)[:info.file_size]
+
+
+OFFICE_UPLOAD_LIMIT = 2 * 1024 * 1024
+_OFFICE_UNPACKED_LIMIT = 12 * 1024 * 1024
+_OFFICE_ROWS = 800
+_OFFICE_COLS = 256
+
+
+def _bounded_office_package(blob: bytes) -> io.BytesIO:
+    clean = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(blob)) as source, zipfile.ZipFile(clean, "w") as target:
+        members = source.infolist()
+        if (len(members) > 512 or len({m.filename for m in members}) != len(members)
+                or sum(m.file_size for m in members) > _OFFICE_UNPACKED_LIMIT):
+            raise ValueError("Слишком большой или повреждённый пакет Office.")
+        for member in members:
+            target.writestr(member.filename, _read_member(source, member.filename))
+    clean.seek(0)
+    return clean
+
+
+def _office_rows(rows) -> list[list[str]]:
+    result: list[list[str]] = []
+    for row in rows:
+        values = ["" if value is None else str(value).strip() for value in row]
+        while values and not values[-1]:
+            values.pop()
+        if len(result) >= _OFFICE_ROWS or len(values) > _OFFICE_COLS:
+            raise ValueError("Таблица слишком большая. Оставьте нужные строки и столбцы.")
+        result.append(values)
+    return result
+
+
+def office_tables(blob: bytes, extension: str, *, preview: bool = False) -> list[dict]:
+    """Прямоугольники ячеек для сопоставления полей и локального предпросмотра."""
+    if not blob or len(blob) > OFFICE_UPLOAD_LIMIT:
+        raise ValueError("Выберите документ размером до 2 МБ.")
+    try:
+        if extension in {"csv", "tsv"}:
+            if blob.startswith((b"\xff\xfe", b"\xfe\xff")):
+                text = blob.decode("utf-16")
+            else:
+                try:
+                    text = blob.decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    text = blob.decode("cp1251")
+            if extension == "tsv":
+                separator = "\t"
+            else:
+                try:
+                    separator = csv.Sniffer().sniff(text[:8192], delimiters=",;\t").delimiter
+                except csv.Error:
+                    first_lines = text.splitlines()[:12]
+                    separator = max((",", ";", "\t"), key=lambda delim: max(
+                        (line.count(delim) for line in first_lines), default=0))
+            return [{"name": extension.upper(),
+                     "rows": _office_rows(csv.reader(io.StringIO(text), delimiter=separator))}]
+        if extension in {"xlsx", "xlsm"}:
+            from openpyxl import load_workbook
+
+            with _bounded_office_package(blob) as package:
+                book = load_workbook(package, read_only=True, keep_links=False)
+                try:
+                    if len(book.worksheets) > 16 or any(
+                        (sheet.max_column or 0) > _OFFICE_COLS for sheet in book.worksheets
+                    ):
+                        raise ValueError("Оставьте в книге до 16 листов и 256 столбцов.")
+                    return [{"name": sheet.title, "rows": _office_rows(
+                        (cell.value if cell.data_type != "f" else None for cell in row)
+                        for row in sheet.iter_rows(max_col=_OFFICE_COLS + 1)
+                    )} for sheet in book.worksheets]
+                finally:
+                    book.close()
+        if extension == "docx":
+            from docx import Document
+            from docx.table import Table
+
+            with _bounded_office_package(blob) as package:
+                document = Document(package)
+                if len(document.tables) > 16:
+                    raise ValueError("Оставьте в документе до 16 таблиц.")
+                if preview:
+                    blocks: list[dict] = []
+                    for block in document.iter_inner_content():
+                        if isinstance(block, Table):
+                            blocks.append({"name": "", "rows": _office_rows(
+                                (cell.text for cell in row.cells) for row in block.rows
+                            )})
+                        elif block.text.strip():
+                            blocks.append({"name": "", "text": block.text})
+                    return blocks
+                return [
+                    {"name": str(index), "rows": _office_rows(
+                        (cell.text for cell in row.cells) for row in table.rows
+                    )}
+                    for index, table in enumerate(document.tables, 1)
+                ]
+    except ValueError:
+        raise
+    except Exception:
+        raise ValueError("Документ повреждён или имеет другой формат.") from None
+    raise ValueError("Поддерживаются XLSX, XLSM, DOCX, CSV и TSV.")
 
 
 def inspect_zip(blob: bytes) -> dict:

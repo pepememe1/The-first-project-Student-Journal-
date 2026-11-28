@@ -26,7 +26,6 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { RotateCw, User, Users, Download } from '@lucide/vue'
 import { scheduleApi } from '@/api/endpoints'
 import { useAuthStore } from '@/stores/auth'
-import { useToast } from '@/composables/useToast'
 import { useLocaleStore } from '@/stores/locale'
 import * as widget from '@/services/scheduleWidget'
 import DataFreshness from '@/components/ui/DataFreshness.vue'
@@ -35,6 +34,7 @@ import AppButton from '@/components/ui/AppButton.vue'
 import Badge from '@/components/ui/Badge.vue'
 import { dayLabels, kindMap, weekButtonsFor, weekButtonLabelFor } from '@/config/scheduleView'
 import GbIcon from '@/components/ui/GbIcon.vue'
+import OfficeExportDialog from '@/components/ui/OfficeExportDialog.vue'
 
 const locale = useLocaleStore()
 // ⚠️ Подписи дней и типов занятий переехали в `config/scheduleView.js` — их рисует ещё и
@@ -45,7 +45,6 @@ const KIND = computed(() => kindMap(locale.t))
 const DEFAULT_CATEGORY = 'college'
 
 const auth = useAuthStore()
-const toast = useToast()
 const isStudent = computed(() => auth.role === 'student')
 const isTeacher = computed(() => auth.role === 'teacher')
 
@@ -74,25 +73,18 @@ const building = ref(false)
 // Сервер выгружает расписание ГРУППЫ, поэтому в преподавательском виде («мои пары»,
 // где группы как таковой нет) кнопки не показываем: они молча выгрузили бы не то,
 // что человек видит на экране.
-const exporting = ref(false)
+const officeSource = ref(null)
 const exportGroup = computed(() =>
   (isTeacher.value && isDefaultCategory.value && mode.value !== 'group') ? '' : group.value)
 
-async function downloadSchedule(fmt) {
-  if (!exportGroup.value) return
-  exporting.value = true
-  try {
-    const { data: blob } = await scheduleApi.exportFile(exportGroup.value, fmt, category.value)
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${locale.t('schedulePage.fileNamePrefix', 'Расписание')}_${exportGroup.value}.${fmt === 'docx' ? 'docx' : 'xlsx'}`
-      .replaceAll('/', '-')
-    a.click()
-    URL.revokeObjectURL(url)
-  } catch {
-    toast.error(locale.t('schedulePage.exportFailed', 'Не удалось выгрузить расписание'))
-  } finally { exporting.value = false }
+function openScheduleExport() {
+  officeSource.value = { group: exportGroup.value, category: category.value }
+}
+async function requestScheduleOffice(options) {
+  const { group: source, category: kind } = officeSource.value
+  const response = await scheduleApi.exportFile(source, options.fmt, kind, options)
+  if (options.preview) return response.data
+  return { blob: response.data, filename: (locale.t('schedulePage.fileNamePrefix') + '_' + source + '.' + options.fmt).replaceAll('/', '-') }
 }
 
 onMounted(async () => {
@@ -563,13 +555,8 @@ const modeChoice = computed(() => teacherChoice.value || studentChoice.value)
         <!-- Выгрузка расписания файлом. Показываем только для расписания ГРУППЫ:
              у преподавательского вида группы нет, а сервер выгружает именно её. -->
         <template v-if="exportGroup && hasAny">
-          <AppButton variant="ghost" size="sm" :disabled="exporting"
-                     @click="downloadSchedule('xlsx')">
-            <Download class="size-3.5" /> {{ locale.t('schedulePage.exportExcel', 'Excel') }}
-          </AppButton>
-          <AppButton variant="ghost" size="sm" :disabled="exporting"
-                     @click="downloadSchedule('docx')">
-            <Download class="size-3.5" /> {{ locale.t('schedulePage.exportWord', 'Word') }}
+          <AppButton variant="ghost" size="sm" @click="openScheduleExport">
+            <Download class="size-3.5" /> {{ locale.t('schedulePage.exportFile', 'Экспорт') }}
           </AppButton>
         </template>
 
@@ -628,5 +615,8 @@ const modeChoice = computed(() => teacherChoice.value || studentChoice.value)
         </div>
       </div>
     </template>
+    <OfficeExportDialog v-if="officeSource" :open="true" :title="`${locale.t('schedulePage.fileNamePrefix', 'Расписание')} · ${officeSource.group}`"
+                        :request-preview="requestScheduleOffice" :request-file="requestScheduleOffice"
+                        @close="officeSource = null" />
   </div>
 </template>

@@ -11,6 +11,8 @@
 // Всё пишется в те же таблицы, что синк десктопа → изменения доезжают до ПК pull'ом.
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import StickyXScroll from '@/components/ui/StickyXScroll.vue'
+import OfficeImportDialog from '@/components/ui/OfficeImportDialog.vue'
+import { gradeProposals } from '@/utils/officeImport'
 // Положение ПКМ-меню считает общий модуль — тот же, что у меню сообщения в мессенджере.
 // Своя копия правила разошлась бы с ним на первой же правке (и уже разошлась: здесь
 // клампилась только горизонталь).
@@ -41,6 +43,7 @@ import { useAuthStore } from '@/stores/auth'
 import { recallChoice, rememberChoice, pickRemembered } from '@/utils/lastChoice'
 import { addDays, collegeDdmmyyyy, collegeHhmm } from '@/utils/collegeTime'
 import GbIcon from '@/components/ui/GbIcon.vue'
+import OfficeExportDialog from '@/components/ui/OfficeExportDialog.vue'
 import { parseRuDate, lessonDateIssue, lessonMarkCount, duplicateLesson, lessonNumberOk }
   from '@/utils/lessonChecks'
 
@@ -55,6 +58,34 @@ const subjects = ref([])
 const group = ref('')
 const subject = ref('')
 const data = ref(null)
+const gradeImport = ref(false)
+const importLesson = ref('')
+const importFields = ['fio', 'surname', 'name', 'patronymic', 'grade']
+const importContext = computed(() => JSON.stringify([group.value, subject.value, importLesson.value]))
+
+function analyzeGradeImport(rows, header, columns) {
+  if (data.value?.group !== group.value || data.value?.subject !== subject.value) return []
+  return gradeProposals(rows, header, columns, data.value, importLesson.value)
+}
+
+async function applyGradeImport(rows) {
+  const failed = []
+  const context = importContext.value
+  for (const row of rows) {
+    const { student, lessonId, grade, baseSeq } = row.value
+    if (context !== importContext.value) {
+      failed.push(row)
+      continue
+    }
+    try {
+      await teacherApi.setGrade(student.surname, student.name, lessonId, grade, student.student_id, baseSeq)
+    } catch {
+      failed.push(row)
+    }
+  }
+  if (context === importContext.value) await load()
+  return failed
+}
 const loading = ref(false)
 const saving = ref(false)
 
@@ -924,33 +955,9 @@ async function delLesson(l) {
 }
 
 // ── Экспорт журнала/ведомости с выбором формата (Excel / Word) ──────────────────
-const exporting = ref(false)
-const fmtMenu = ref({ show: false, kind: '' })   // kind: 'journal' | 'vedomost'
-function openFmt(kind) { fmtMenu.value = { show: true, kind } }
-async function pickFmt(fmt) {
-  const kind = fmtMenu.value.kind
-  fmtMenu.value.show = false
-  if (kind === 'journal') await downloadJournal(fmt)
-  else await downloadVedomost(fmt)
-}
-function saveBlob(blob, name) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name.replaceAll('/', '-')
-  a.click()
-  URL.revokeObjectURL(url)
-}
-async function downloadJournal(fmt) {
-  exporting.value = true
-  try {
-    const { data: blob } = await teacherApi.journalExport(group.value, subject.value, { fmt })
-    saveBlob(blob, `Журнал_${group.value}_${subject.value}.${fmt === 'docx' ? 'docx' : 'xlsx'}`)
-  } catch (e) {
-    let detail = ''
-    try { detail = JSON.parse(await e?.response?.data?.text())?.detail || '' } catch { /* */ }
-    toast.error(locale.t('teacherJournal.exportJournalFailed', 'Не удалось выгрузить журнал') + (detail ? `: ${detail}` : ''))
-  } finally { exporting.value = false }
+const officeExport = ref(null)
+function openFmt(kind) {
+  officeExport.value = { kind, group: group.value, subject: subject.value, form: attForm.value }
 }
 
 // ── Аттестация: итоговые оценки за семестр + ведомость ──────────────────────────
@@ -1095,11 +1102,13 @@ async function saveAtt() {
   } catch (e) { toast.error(locale.t('teacherJournal.saveFailedPrefix', 'Не удалось сохранить: ') + (e?.response?.data?.detail || e.message)) }
   finally { attSaving.value = false }
 }
-async function downloadVedomost(fmt) {
-  try {
-    const { data: blob } = await teacherApi.vedomost(group.value, subject.value, { fmt, form: attForm.value })
-    saveBlob(blob, `Ведомость_${group.value}_${subject.value}.${fmt === 'docx' ? 'docx' : 'xlsx'}`)
-  } catch { toast.error(locale.t('teacherJournal.exportVedomostFailed', 'Не удалось выгрузить ведомость')) }
+async function requestOffice(options) {
+  const source = officeExport.value
+  const request = source.kind === 'journal' ? teacherApi.journalExport : teacherApi.vedomost
+  const response = await request(source.group, source.subject, { ...options, form: source.form })
+  if (options.preview) return response.data
+  const label = source.kind === 'journal' ? 'Журнал' : 'Ведомость'
+  return { blob: response.data, filename: [label, source.group, source.subject].join('_').replaceAll('/', '-') + '.' + options.fmt }
 }
 </script>
 
@@ -1151,18 +1160,32 @@ async function downloadVedomost(fmt) {
            подписи нужны — иконки без слов на редких действиях не читаются. С `sm`
            места хватает, и кнопки возвращаются в одну строку, как были. -->
       <div v-if="group && subject" class="grid w-full grid-cols-2 gap-2 sm:ml-auto sm:flex sm:w-auto">
+        <AppButton variant="ghost" size="sm" :disabled="!data?.lessons?.length"
+                   @click="importLesson = ''; gradeImport = true">{{ locale.t('office.import') }}</AppButton>
         <AppButton variant="ghost" size="sm" class="sm:flex-none" :disabled="!data?.students?.length" @click="openAtt"><GbIcon name="attestation" class="size-4 shrink-0" />{{ locale.t('teacherJournal.attButton', 'Аттестация') }}</AppButton>
         <AppButton variant="ghost" size="sm" class="sm:flex-none" :disabled="!data?.students?.length"
                    :title="locale.t('teacherJournal.vedomostHint', 'Итоговые оценки за семестр — документ для учебной части.')"
                    @click="openFmt('vedomost')"><GbIcon name="document" class="size-4 shrink-0" />{{ locale.t('teacherJournal.vedomostButton', 'Ведомость') }}</AppButton>
-        <AppButton variant="ghost" size="sm" class="sm:flex-none" :disabled="exporting || !data?.students?.length"
+        <AppButton variant="ghost" size="sm" class="sm:flex-none" :disabled="!data?.students?.length"
                    :title="locale.t('teacherJournal.journalHint', 'Все занятия и отметки группы по этому предмету одной таблицей.')"
                    @click="openFmt('journal')">
-          <GbIcon v-if="!exporting" name="journal" class="size-4 shrink-0" />{{ exporting ? locale.t('teacherJournal.exportingButton', 'Выгрузка…') : locale.t('teacherJournal.journalButton', 'Выгрузить') }}
+          <GbIcon name="journal" class="size-4 shrink-0" />{{ locale.t('teacherJournal.journalButton', 'Выгрузить') }}
         </AppButton>
         <AppButton variant="green" size="sm" class="sm:flex-none" @click="openLesson">+ {{ locale.t('teacherJournal.addLessonButton', 'Занятие') }}</AppButton>
       </div>
     </div>
+
+    <OfficeImportDialog v-if="gradeImport" :context="importContext" :fields="importFields"
+                        :analyze="analyzeGradeImport" :apply="applyGradeImport" @close="gradeImport = false">
+      <label class="block text-sm">{{ locale.t('office.targetLesson') }} · {{ group }} · {{ subject }}
+        <select v-model="importLesson" class="block w-full rounded border border-border2 bg-card p-1">
+          <option value="">—</option>
+          <option v-for="lesson in data?.lessons || []" :key="lesson.id" :value="lesson.id">
+            {{ lesson.date }} · {{ lesson.type }} №{{ lesson.number }} · {{ lesson.topic }}
+          </option>
+        </select>
+      </label>
+    </OfficeImportDialog>
 
     <!-- Раздельное обучение (§ролей, 3.6.1): показываются, только если ЭТОТ преподаватель
          ведёт ОБЕ подгруппы — выбор определяет, для кого создастся следующее занятие. -->
@@ -1445,22 +1468,10 @@ async function downloadVedomost(fmt) {
       </div>
     </div>
 
-    <!-- Выбор формата экспорта: Excel или Word -->
-    <div v-dialog v-if="fmtMenu.show" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" @click.self="fmtMenu.show = false">
-      <div class="w-full max-w-xs rounded-lg border border-border bg-card p-5 shadow-card">
-        <h3 class="mb-1 font-title text-base font-bold text-text">{{ locale.t('teacherJournal.formatTitle', 'В каком формате?') }}</h3>
-        <p class="mb-1 text-xs text-text3">{{ fmtMenu.kind === 'journal' ? locale.t('teacherJournal.journalWord', 'Журнал успеваемости') : locale.t('teacherJournal.vedomostButton', 'Ведомость') }} · {{ group }} · {{ subject }}</p>
-        <p class="mb-4 text-xs text-text2">{{ fmtMenu.kind === 'journal'
-          ? locale.t('teacherJournal.journalHint', 'Все занятия и отметки группы по этому предмету одной таблицей.')
-          : locale.t('teacherJournal.vedomostHint', 'Итоговые оценки за семестр — документ для учебной части.') }}</p>
-        <div class="flex flex-col gap-2">
-          <AppButton variant="ghost" @click="pickFmt('xlsx')"><GbIcon name="excel" class="size-4 shrink-0" />{{ locale.t('teacherJournal.excelOption', 'Excel (.xlsx)') }}</AppButton>
-          <AppButton variant="ghost" @click="pickFmt('docx')"><GbIcon name="word" class="size-4 shrink-0" />{{ locale.t('teacherJournal.wordOption', 'Word (.docx)') }}</AppButton>
-          <!-- Выход из окна кнопкой: щелчок мимо и Esc знает не каждый. -->
-          <AppButton variant="ghost" size="sm" class="mt-1" @click="fmtMenu.show = false">{{ locale.t('common.cancel') }}</AppButton>
-        </div>
-      </div>
-    </div>
+    <OfficeExportDialog v-if="officeExport" :open="true"
+                        :title="[officeExport.kind === 'journal' ? locale.t('teacherJournal.journalWord') : locale.t('teacherJournal.vedomostButton'), officeExport.group, officeExport.subject].join(' · ')"
+                        :request-preview="requestOffice" :request-file="requestOffice"
+                        @close="officeExport = null" />
 
     <!-- Подтверждение голосовой команды: между «расслышал» и «записал». -->
     <VoiceCommandDialog v-if="voiceResult" :result="voiceResult" :busy="voiceWriting"

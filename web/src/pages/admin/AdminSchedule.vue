@@ -25,6 +25,8 @@ import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { useLocaleStore } from '@/stores/locale'
 import GbIcon from '@/components/ui/GbIcon.vue'
+import OfficeImportDialog from '@/components/ui/OfficeImportDialog.vue'
+import { scheduleProposals } from '@/utils/officeImport'
 
 const toast = useToast()
 const { confirm } = useConfirm()
@@ -153,6 +155,49 @@ const conflicts = reactive(new Set())
 
 const dirty = computed(() => Object.keys(pending).length > 0)
 const pairTimes = computed(() => base.value?.pair_times?.length ? base.value.pair_times : DEFAULT_TIMES)
+const showOfficeImport = ref(false)
+const officeLoadedGroup = ref('')
+const officeScheduleEnabled = computed(() => !!group.value && !loading.value && isCollege.value
+  && (!groupCategory.value || groupCategory.value === DEFAULT_CATEGORY) && officeLoadedGroup.value === group.value)
+const officeScheduleFields = ['week', 'day', 'pair', 'subject', 'room']
+
+// Импорт не должен затирать занятие: проверяем и портал, и обе подгруппы,
+// и уже набранный черновик. Неделя берётся из строки импорта, поэтому нельзя
+// использовать только `cell()` (она смотрит на выбранную неделю).
+function officeSlotOccupied(importWeek, day, slot) {
+  if (savedKeys.value.has(`${importWeek}|${day}|${slot}`)) return true
+  const weekLessons = base.value?.weeks?.[String(importWeek)] || base.value?.weeks?.[importWeek] || {}
+  if ((weekLessons[day] || []).some(lesson => Number(lesson.pair_no) === Number(slot))) return true
+  return Object.keys(pending).some(draftKey => {
+    const [w, d, p] = draftKey.split('|')
+    return Number(w) === Number(importWeek) && d === day && Number(p) === Number(slot)
+  })
+}
+
+function analyzeOfficeSchedule(rows, header, columns) {
+  if (!officeScheduleEnabled.value) return []
+  return scheduleProposals(rows, header, columns, groupSubjects.value, officeSlotOccupied, week.value)
+}
+
+async function applyOfficeSchedule(rows) {
+  const failed = []
+  if (!officeScheduleEnabled.value) return rows
+  for (const proposal of rows) {
+    const value = proposal?.value
+    if (!value || officeSlotOccupied(value.week, value.day, value.pair)) {
+      failed.push({ ...proposal, issue: proposal?.issue || 'occupied' })
+      continue
+    }
+    // Ключ совпадает с редактором: импорт не создаёт отдельный путь сохранения.
+    const draftKey = `${value.week}|${value.day}|${value.pair}`
+    pending[draftKey] = {
+      action: 'set', subject: value.subject, room: String(value.room || '').trim(),
+      teacher: (teacherBySubject.value[value.subject]?.name || '').trim(), kind: '',
+      time: timeForSlot(value.pair), subgroup: 0,
+    }
+  }
+  return failed
+}
 
 // 🔥 ПОДГРУППА ВХОДИТ В КЛЮЧ ЧЕРНОВИКА (жалоба Влада 03.09.2026: «если выставить тот
 // номер пары, который уже есть, новая пара заменяет полностью старую»). Ключ без неё
@@ -233,12 +278,14 @@ onMounted(async () => {
 
 async function load() {
   if (!group.value) return
+  officeLoadedGroup.value = ''
   loading.value = true
   try {
     const r = (await adminApi.schedule(group.value, groupCategory.value)).data
     base.value = r.schedule
     savedKeys.value = new Set((r.overrides || []).map((o) => `${o.week}|${o.day}|${o.pair_no}`))
     clearDraft()
+    officeLoadedGroup.value = r.group || ''
   } catch { toast.error(locale.t('adminSchedule.loadFailed', 'Не удалось загрузить расписание')) } finally { loading.value = false }
   //Назначения препод↔предмет для автозаполнения графы «Преподаватель» — тот же
   //источник, что и в редакторе часов («Группы» → 🕐), не блокирует основную загрузку.
@@ -682,6 +729,7 @@ function isHover(day, slot) {
             <AppButton variant="ghost" size="sm" @click="resetGroup"><GbIcon name="clear" class="size-4 shrink-0" />{{ locale.t('adminSchedule.resetGroupBtn', 'Сброс группы') }}</AppButton>
             <AppButton variant="ghost" size="sm" @click="resetAll"><GbIcon name="clear" class="size-4 shrink-0" />{{ locale.t('adminSchedule.resetAllBtn', 'Сброс всех') }}</AppButton>
             <AppButton variant="ghost" size="sm" :disabled="publishing || !group" @click="notifyGroup"><GbIcon name="send" class="size-4 shrink-0" />{{ locale.t('adminSchedule.notifyGroupBtn', 'Сообщить группе') }}</AppButton>
+            <AppButton variant="ghost" size="sm" :disabled="!officeScheduleEnabled || !groupSubjects.length" @click="showOfficeImport = true"><GbIcon name="upload" class="size-4 shrink-0" />{{ locale.t('office.import', 'Импорт Office') }}</AppButton>
           </div>
           <AppButton v-else variant="ghost" size="sm" class="ml-auto" @click="load"><RotateCw class="size-3.5" /> {{ locale.t('schedulePage.refresh', 'Обновить') }}</AppButton>
         </div>
@@ -849,5 +897,15 @@ function isHover(day, slot) {
       </div>
       </template>
     </EditorShell>
+    <OfficeImportDialog
+      v-if="showOfficeImport"
+      :context="`${group}|${week}`"
+      :fields="officeScheduleFields"
+      :analyze="analyzeOfficeSchedule"
+      :apply="applyOfficeSchedule"
+      @close="showOfficeImport = false"
+    >
+      <p class="text-xs text-text3">{{ locale.t('office.importScheduleHelp', 'Импортируйте пары из Word или Excel: неделя (1/2), день, номер пары, предмет и аудитория. Занятые ячейки не изменяются.') }}</p>
+    </OfficeImportDialog>
   </div>
 </template>

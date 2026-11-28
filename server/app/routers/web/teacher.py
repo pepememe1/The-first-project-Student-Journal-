@@ -28,6 +28,32 @@ def teacher_overview(user: User = Depends(get_current_user), db: Session = Depen
             "term": {"year": ty, "semester": ts}}
 
 
+def _teacher_roster(db, user, group, subject, ty, ts):
+    studs = W.students_in_group(db, group)
+
+    sh_row = W.subject_hours_row(db, group, subject, ty, ts)
+    split_info = None
+    sub_map = {}
+    if sh_row and sh_row.split:
+        owned = W.teacher_owned_subgroups(sh_row, user.id)
+        sub_map = W.group_student_subgroups(db, group, subject, ty, ts)
+        #🔥 Студент, которого куратор ЕЩЁ НЕ РАСПИСАЛ по подгруппам, выпадал из ростера
+        #ВООБЩЕ — включая режим «Совместно». Добавили человека в группу с раздельным
+        #обучением, и в журнале он просто не появлялся: ни строки, ни следа, ни причины.
+        #Преподаватель не мог даже узнать, что такой студент существует, — а это худший
+        #вид дефекта: тихая пропажа человека из журнала.
+        #Прежний довод («занятие ему не адресовано») верен только для преподавателя ОДНОЙ
+        #подгруппы: показать ему чужого студента значит предложить поставить оценку не
+        #своему. Поэтому ему отдаём ЧИСЛО нераспределённых, а ведущему ОБЕ — самих людей
+        #(их подгруппа приедет как None, клиент пометит «не распределён»).
+        unassigned = [s for s in studs if s.id not in sub_map]
+        if owned != {1, 2}:
+            only = next(iter(owned)) if owned else 0
+            studs = [s for s in studs if sub_map.get(s.id) == only]
+        split_info = {"owned_subgroups": sorted(owned), "unassigned": len(unassigned)}
+    return studs, split_info, sub_map
+
+
 @router.get("/teacher/journal")
 def teacher_journal(group: str = Query(...), subject: str = Query(...),
                     year: str = Query(""), semester: int = Query(0),
@@ -45,29 +71,10 @@ def teacher_journal(group: str = Query(...), subject: str = Query(...),
     _teacher_check_assignment(db, user, group, subject, ty, ts)
     tscale = W.teacher_scale(user)
     lessons = W.group_lessons(db, group, subject, year=ty, semester=ts)
-    studs = W.students_in_group(db, group)
-
-    sh_row = W.subject_hours_row(db, group, subject, ty, ts)
-    split_info = None
-    sub_map = {}
-    if sh_row and sh_row.split:
-        owned = W.teacher_owned_subgroups(sh_row, user.id)
-        lessons = [l for l in lessons if not l.subgroup or l.subgroup in owned]
-        sub_map = W.group_student_subgroups(db, group, subject, ty, ts)
-        #🔥 Студент, которого куратор ЕЩЁ НЕ РАСПИСАЛ по подгруппам, выпадал из ростера
-        #ВООБЩЕ — включая режим «Совместно». Добавили человека в группу с раздельным
-        #обучением, и в журнале он просто не появлялся: ни строки, ни следа, ни причины.
-        #Преподаватель не мог даже узнать, что такой студент существует, — а это худший
-        #вид дефекта: тихая пропажа человека из журнала.
-        #Прежний довод («занятие ему не адресовано») верен только для преподавателя ОДНОЙ
-        #подгруппы: показать ему чужого студента значит предложить поставить оценку не
-        #своему. Поэтому ему отдаём ЧИСЛО нераспределённых, а ведущему ОБЕ — самих людей
-        #(их подгруппа приедет как None, клиент пометит «не распределён»).
-        unassigned = [s for s in studs if s.id not in sub_map]
-        if owned != {1, 2}:
-            only = next(iter(owned)) if owned else 0
-            studs = [s for s in studs if sub_map.get(s.id) == only]
-        split_info = {"owned_subgroups": sorted(owned), "unassigned": len(unassigned)}
+    studs, split_info, sub_map = _teacher_roster(db, user, group, subject, ty, ts)
+    if split_info:
+        owned = split_info["owned_subgroups"]
+        lessons = [lesson for lesson in lessons if not lesson.subgroup or lesson.subgroup in owned]
     #Ключи пересдач экзаменов (как в десктопе: <id>_retake, дальше — _retake_N по extra).
     retake_keys = []
     for l in lessons:

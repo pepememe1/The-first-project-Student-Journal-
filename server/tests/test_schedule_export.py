@@ -28,6 +28,29 @@ def _seed_week(client, admin, group="ИС-21"):
          teacher="Петров П.П.", room="101", time="09:00-10:35")
 
 
+def test_dated_export_and_preview_use_the_actual_document_cells():
+    from app.data_transfer import office_tables
+    from app.docx_export import build_schedule_docx
+    from app.xlsx_export import build_schedule_xlsx
+    from openpyxl import load_workbook
+
+    weeks = {"1": {"Пнд, 06 апреля": [{
+        "pair_no": 2, "subject": "Численные методы", "time": "10:30-12:05",
+    }]}}
+    for fmt, builder in (("docx", build_schedule_docx), ("xlsx", build_schedule_xlsx)):
+        raw = builder("ЗУ-1", weeks, compact=True)
+        tables = office_tables(raw, fmt, preview=True)
+        cells = [cell for table in tables for row in table.get("rows", []) for cell in row]
+        assert "Пнд, 06 апреля" in cells
+        assert "10:30-12:05" in cells
+        assert "Численные методы" in cells
+        if fmt == "xlsx":
+            workbook = load_workbook(io.BytesIO(raw))
+            assert workbook.active["A1"].font.sz == 13
+        else:
+            assert any("Расписание занятий" in block.get("text", "") for block in tables)
+
+
 def test_xlsx_contains_subject_teacher_and_room(client):
     from openpyxl import load_workbook
     admin = make_admin(client)

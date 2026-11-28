@@ -114,26 +114,27 @@ def teacher_term_grades(group: str = Query(...), subject: str = Query(...),
 def teacher_vedomost(group: str = Query(...), subject: str = Query(...),
                      form: str = Query(""), fmt: str = Query("xlsx"),
                      year: str = Query(""), semester: int = Query(0),
-                     user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+                     compact: bool = Query(False), preview: bool = Query(False),
+                           user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Экзаменационно-зачётная ведомость (fmt=xlsx|docx): студенты + итоговая оценка +
     форма + дата + строка подписи. Единый стиль TNR 14, ч/б. Итоговые — из TermGrade."""
+    from .teacher import _teacher_roster
+
     _require("teacher", user)
     ty, ts = _resolve_term(W.load_config(db), year, semester)
     _teacher_check_assignment(db, user, group, subject, ty, ts)
-    tg = {f"{r.student_f}|{r.student_n}": r for r in db.query(TermGrade).filter(
-        TermGrade.subject == subject, TermGrade.year == ty,
-        TermGrade.semester == ts, TermGrade.deleted == False).all()}  # noqa: E712
+    students, _, _ = _teacher_roster(db, user, group, subject, ty, ts)
     rows = []
-    for s in W.students_in_group(db, group):
-        r = tg.get(f"{s.surname}|{s.name}")
+    for s in students:
+        r = _final_grade_row(db, s.id, subject, ty, ts)
         rows.append({"surname": s.surname, "name": s.name,
                      "patronymic": W.patronymic_of(s), "grade": (r.grade if r else "")})
     term = {"year": ty, "semester": ts}
     teacher = W.display_name(user)
     if fmt == "docx":
         from ... import docx_export
-        data = docx_export.build_vedomost_docx(group, subject, term, form, rows, teacher=teacher)
+        data = docx_export.build_vedomost_docx(group, subject, term, form, rows, teacher=teacher, compact=compact)
     else:
         from ... import xlsx_export
-        data = xlsx_export.build_vedomost_xlsx(group, subject, term, form, rows, teacher=teacher)
-    return _file_response(data, f"Ведомость_{group}_{subject}_{ty}_{ts}", fmt)
+        data = xlsx_export.build_vedomost_xlsx(group, subject, term, form, rows, teacher=teacher, compact=compact)
+    return _office_response(data, f"Ведомость_{group}_{subject}_{ty}_{ts}", fmt, preview)

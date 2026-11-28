@@ -8,6 +8,7 @@ xlsx_export.py — сборка журнала и ведомости в xlsx (в
 """
 import io
 import re
+from copy import copy
 
 import college_clock  # «Выгружено …» — по часам колледжа, а не машины
 import grading  # средний группы — один расчёт на продукт (§4.8)
@@ -20,6 +21,26 @@ FNT = "Times New Roman"
 SZ = 14                    #единый размер шрифта везде
 _THIN = Side(style="thin", color="000000")
 BORDER = Border(left=_THIN, right=_THIN, top=_THIN, bottom=_THIN)
+
+
+def _save_office(workbook, compact: bool) -> bytes:
+    for sheet in workbook.worksheets:
+        for row in sheet.iter_rows():
+            for cell in row:
+                if cell.data_type == "f":
+                    # Все значения в этих формах — данные, включая пользовательские темы.
+                    cell.data_type = "s"
+                if compact and cell.font.sz:
+                    font = copy(cell.font)
+                    font.sz = max(8, font.sz - 3)
+                    cell.font = font
+        sheet.page_setup.orientation = sheet.ORIENTATION_LANDSCAPE
+        sheet.page_setup.fitToWidth = 1
+        sheet.page_setup.fitToHeight = 0
+        sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    output = io.BytesIO()
+    workbook.save(output)
+    return output.getvalue()
 
 
 def _autofit(ws, ncols: int, rows: list, min_w=8, max_w=48):
@@ -45,7 +66,7 @@ def _title(ws, row, last_col, text, size, bold=False, italic=False):
     c.alignment = Alignment(horizontal="center", vertical="center")
 
 
-def build_journal_xlsx(group: str, subject: str, lessons, rows) -> bytes:
+def build_journal_xlsx(group: str, subject: str, lessons, rows, *, compact: bool = False) -> bytes:
     """lessons — ORM-строки Lesson; rows — [{surname, name, records: {lid→оценка}, average}]."""
     wb = Workbook()
     ws = wb.active
@@ -116,13 +137,11 @@ def build_journal_xlsx(group: str, subject: str, lessons, rows) -> bytes:
     ws.row_dimensions[HDR].height = 62
     ws.freeze_panes = f"C{HDR + 1}"
 
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+    return _save_office(wb, compact)
 
 
 def build_vedomost_xlsx(group: str, subject: str, term: dict, form: str, rows,
-                        teacher: str = "") -> bytes:
+                        teacher: str = "", *, compact: bool = False) -> bytes:
     """Экзаменационно-зачётная (аттестационная) ведомость: группа+предмет+семестр,
     список студентов с ИТОГОВОЙ оценкой, форма контроля, дата и строка подписи.
     rows — [{surname, name, patronymic, grade}]. term — {year, semester}."""
@@ -177,9 +196,7 @@ def build_vedomost_xlsx(group: str, subject: str, term: dict, form: str, rows,
     _autofit(ws, ncols, [HDR] + list(range(HDR + 1, HDR + len(rows) + 1)), min_w=6, max_w=55)
     ws.column_dimensions["A"].width = 5
     ws.row_dimensions[HDR].height = 30
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+    return _save_office(wb, compact)
 
 
 #Расписание группы: сетка «пары × дни», по таблице на каждую неделю.
@@ -219,7 +236,7 @@ def _pair_time(days: dict, pair_no: int, pair_times=None) -> str:
 
     Берём из первой найденной пары с этим номером: у портала время одно на весь поток,
     но в ручных правках может быть не заполнено — тогда из звонков (`pair_times`)."""
-    for day in _DAYS:
+    for day in _export_days(days):
         for ls in (days.get(day) or []):
             if int(ls.get("pair_no") or 0) == pair_no and (ls.get("time") or "").strip():
                 return ls["time"].strip()
@@ -229,12 +246,16 @@ def _pair_time(days: dict, pair_no: int, pair_times=None) -> str:
     return ""
 
 
-def build_schedule_xlsx(group: str, weeks: dict, pair_times=None) -> bytes:
+def _export_days(days: dict) -> list[str]:
+    return list(days) if any(day not in _DAYS for day in days) else list(_DAYS)
+
+
+def build_schedule_xlsx(group: str, weeks: dict, pair_times=None, *, compact: bool = False) -> bytes:
     """Расписание группы в xlsx. weeks — {"1": {"Пнд": [пары]}, ...} как отдаёт сервер."""
     wb = Workbook()
     ws = wb.active
     ws.title = "Расписание"
-    ncols = 2 + len(_DAYS)                     #«Пара» + «Время» + дни
+    ncols = 2 + max((len(_export_days(days)) for days in weeks.values()), default=len(_DAYS))
     last_col = get_column_letter(ncols)
 
     row = 1
@@ -247,6 +268,7 @@ def build_schedule_xlsx(group: str, weeks: dict, pair_times=None) -> bytes:
     measured = []                              #строки для расчёта ширины столбцов
     for wk in sorted((weeks or {}).keys(), key=lambda x: str(x)):
         days = (weeks or {}).get(wk) or {}
+        export_days = _export_days(days)
         pairs = _week_pairs(days)
         if not pairs:
             continue                           #неделя без пар — таблицу не рисуем
@@ -258,7 +280,7 @@ def build_schedule_xlsx(group: str, weeks: dict, pair_times=None) -> bytes:
         row += 1
 
         hdr = row
-        for col, name in enumerate(["Пара", "Время"] + _DAYS, start=1):
+        for col, name in enumerate(["Пара", "Время"] + export_days, start=1):
             c = ws.cell(row=hdr, column=col, value=name)
             c.font = Font(name=FNT, size=SZ, bold=True)
             c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
@@ -270,7 +292,7 @@ def build_schedule_xlsx(group: str, weeks: dict, pair_times=None) -> bytes:
             time_text = _pair_time(days, pair_no, pair_times)
 
             values = [str(pair_no), time_text]
-            for day in _DAYS:
+            for day in export_days:
                 found = [ls for ls in (days.get(day) or [])
                          if int(ls.get("pair_no") or 0) == pair_no]
                 values.append("\n\n".join(schedule_cell_text(ls) for ls in found))
@@ -285,9 +307,7 @@ def build_schedule_xlsx(group: str, weeks: dict, pair_times=None) -> bytes:
 
     _autofit(ws, ncols, measured, min_w=10, max_w=32)
     ws.column_dimensions["A"].width = 6
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+    return _save_office(wb, compact)
 
 
 def build_credentials_xlsx(group: str, rows) -> bytes:

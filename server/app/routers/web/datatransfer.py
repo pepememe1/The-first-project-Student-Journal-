@@ -7,12 +7,30 @@ datatransfer.py — Выгрузка/загрузка справочников �
 регистрации маршрутов задаёт `__init__.py`.
 """
 from starlette.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 
 from ._common import *      # noqa: F401,F403 — общий router, модели, хелперы
 #Страница «Настройки ИИ» показывает, установлен ли движок распознавания на ХОСТЕ,
 #и правит тот же набор ключей конфигурации, что и обработчик записи.
 from .vector import _stt_installed      # noqa: F401
 from .write import _AI_CFG_KEYS         # noqa: F401
+
+
+@router.post("/office/tables")
+async def office_tables(file: UploadFile = File(...), user: User = Depends(get_current_user)):
+    from ... import data_transfer as DT
+
+    if user.role not in {"teacher", "admin"}:
+        raise HTTPException(403, "Табличный импорт доступен сотрудникам.")
+    extension = (file.filename or "").rpartition(".")[2].lower()
+    try:
+        blob = await file.read(DT.OFFICE_UPLOAD_LIMIT + 1)
+        tables = await run_in_threadpool(DT.office_tables, blob, extension)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    finally:
+        await file.close()
+    return JSONResponse({"tables": tables}, headers={"Cache-Control": "no-store"})
 
 
 # ── Выгрузка/загрузка данных и резервные копии (админка) ────────────────────────────

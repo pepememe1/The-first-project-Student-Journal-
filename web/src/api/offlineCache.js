@@ -30,7 +30,8 @@ const PREFIX = 'gb.cache.'
 const CACHEABLE = ['/web/', '/me/prefs']
 // Что не кладём на диск НИКОГДА, даже подходя под правило выше (см. шапку файла).
 // Порядок проверки: сначала запрет, потом разрешение.
-const NEVER_CACHE = ['/web/messenger/', '/web/admin/']
+const NEVER_CACHE = ['/web/messenger/', '/web/admin/', '/web/teacher/journal-export',
+  '/web/teacher/vedomost', '/web/schedule/export']
 
 // Глобальный флаг: последний показанный ответ пришёл из кэша (мы оффлайн). Компоненты
 // (напр. шапка) могут показать «показаны сохранённые данные».

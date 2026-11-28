@@ -249,7 +249,8 @@ def schedule_get(group: str = Query(""), category: str = Query(""),
 
 @router.get("/schedule/export")
 def schedule_export(group: str = Query(""), fmt: str = Query("xlsx"), category: str = Query(""),
-                    user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+                    compact: bool = Query(False), preview: bool = Query(False),
+                           user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Расписание группы файлом: fmt=xlsx|docx.
 
     Права те же, что у просмотра (`/web/schedule`): расписание берётся с публичного
@@ -270,11 +271,11 @@ def schedule_export(group: str = Query(""), fmt: str = Query("xlsx"), category: 
     pair_times = data.get("pair_times") or []
     if fmt == "docx":
         from ... import docx_export
-        payload = docx_export.build_schedule_docx(g, weeks, pair_times)
+        payload = docx_export.build_schedule_docx(g, weeks, pair_times, compact=compact)
     else:
         from ... import xlsx_export
-        payload = xlsx_export.build_schedule_xlsx(g, weeks, pair_times)
-    return _file_response(payload, f"Расписание_{g}", fmt)
+        payload = xlsx_export.build_schedule_xlsx(g, weeks, pair_times, compact=compact)
+    return _office_response(payload, f"Расписание_{g}", fmt, preview)
 
 
 # ── Редактор расписания в админке (правки ПОВЕРХ портала) ────────────────────────────

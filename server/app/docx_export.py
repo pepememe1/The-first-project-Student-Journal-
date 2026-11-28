@@ -21,6 +21,21 @@ _ALIGN = {"center": WD_ALIGN_PARAGRAPH.CENTER, "left": WD_ALIGN_PARAGRAPH.LEFT,
           "right": WD_ALIGN_PARAGRAPH.RIGHT}
 
 
+def _save_office(doc, compact: bool) -> bytes:
+    if compact:
+        paragraphs = list(doc.paragraphs)
+        for table in doc.tables:
+            paragraphs.extend(paragraph for row in table.rows for cell in row.cells
+                              for paragraph in cell.paragraphs)
+        for paragraph in paragraphs:
+            for run in paragraph.runs:
+                if run.font.size:
+                    run.font.size = Pt(max(8, run.font.size.pt - 3))
+    output = io.BytesIO()
+    doc.save(output)
+    return output.getvalue()
+
+
 def _cell(cell, text, bold=False, size=SZ, align="center"):
     cell.text = ""
     p = cell.paragraphs[0]
@@ -50,7 +65,7 @@ def _landscape(doc):
         setattr(sec, m, Cm(1.0))
 
 
-def build_journal_docx(group: str, subject: str, lessons, rows) -> bytes:
+def build_journal_docx(group: str, subject: str, lessons, rows, *, compact: bool = False) -> bytes:
     """rows — [{surname, name, records: {lesson_id→оценка}, average}]. Как в xlsx-версии."""
     doc = Document()
     _landscape(doc)
@@ -104,13 +119,11 @@ def build_journal_docx(group: str, subject: str, lessons, rows) -> bytes:
     r.bold = True
     r.font.size = Pt(SZ)
 
-    buf = io.BytesIO()
-    doc.save(buf)
-    return buf.getvalue()
+    return _save_office(doc, compact)
 
 
 def build_vedomost_docx(group: str, subject: str, term: dict, form: str, rows,
-                        teacher: str = "") -> bytes:
+                        teacher: str = "", *, compact: bool = False) -> bytes:
     """rows — [{surname, name, patronymic, grade}]. term — {year, semester}."""
     year = (term or {}).get("year", "")
     sem = (term or {}).get("semester", "")
@@ -152,18 +165,16 @@ def build_vedomost_docx(group: str, subject: str, term: dict, form: str, rows,
     run.font.name = FNT
     run.font.size = Pt(SZ)
 
-    buf = io.BytesIO()
-    doc.save(buf)
-    return buf.getvalue()
+    return _save_office(doc, compact)
 
 
-def build_schedule_docx(group: str, weeks: dict, pair_times=None) -> bytes:
+def build_schedule_docx(group: str, weeks: dict, pair_times=None, *, compact: bool = False) -> bytes:
     """Расписание группы в Word: по таблице на неделю, строки — пары, колонки — дни.
 
     Ориентация АЛЬБОМНАЯ: шесть дней плюс номер и время в книжную страницу не влезают
     без нечитаемого сжатия. Текст клетки собирается общей с xlsx функцией, чтобы две
     выгрузки одного расписания не отличались вёрсткой."""
-    from .xlsx_export import schedule_cell_text, _week_pairs, _pair_time, _DAYS, _WEEK_NAME
+    from .xlsx_export import schedule_cell_text, _week_pairs, _pair_time, _export_days, _WEEK_NAME
 
     doc = Document()
     _landscape(doc)
@@ -172,6 +183,7 @@ def build_schedule_docx(group: str, weeks: dict, pair_times=None) -> bytes:
 
     for wk in sorted((weeks or {}).keys(), key=lambda x: str(x)):
         days = (weeks or {}).get(wk) or {}
+        export_days = _export_days(days)
         pairs = _week_pairs(days)
         if not pairs:
             continue
@@ -181,9 +193,9 @@ def build_schedule_docx(group: str, weeks: dict, pair_times=None) -> bytes:
             wk_int = 0
         _title(doc, _WEEK_NAME.get(wk_int, f"Неделя {wk}"), SZ, bold=True)
 
-        table = doc.add_table(rows=1, cols=2 + len(_DAYS))
+        table = doc.add_table(rows=1, cols=2 + len(export_days))
         table.style = "Table Grid"
-        for i, name in enumerate(["Пара", "Время"] + _DAYS):
+        for i, name in enumerate(["Пара", "Время"] + export_days):
             _cell(table.rows[0].cells[i], name, bold=True)
 
         for pair_no in pairs:
@@ -192,7 +204,7 @@ def build_schedule_docx(group: str, weeks: dict, pair_times=None) -> bytes:
             cells = table.add_row().cells
             _cell(cells[0], str(pair_no))
             _cell(cells[1], time_text)
-            for i, day in enumerate(_DAYS, start=2):
+            for i, day in enumerate(export_days, start=2):
                 found = [ls for ls in (days.get(day) or [])
                          if int(ls.get("pair_no") or 0) == pair_no]
                 _cell(cells[i], "\n\n".join(schedule_cell_text(ls) for ls in found),
@@ -200,6 +212,4 @@ def build_schedule_docx(group: str, weeks: dict, pair_times=None) -> bytes:
 
         doc.add_paragraph("")
 
-    buf = io.BytesIO()
-    doc.save(buf)
-    return buf.getvalue()
+    return _save_office(doc, compact)

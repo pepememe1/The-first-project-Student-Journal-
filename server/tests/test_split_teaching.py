@@ -90,6 +90,17 @@ def test_teacher_with_only_one_subgroup_sees_only_that_roster(client):
     assert jr2["split"]["owned_subgroups"] == [2]
     assert [s["surname"] for s in jr2["students"]] == ["Петров"]
 
+    for endpoint in ("journal-export", "vedomost"):
+        offered = client.get(f"/web/teacher/{endpoint}", headers=th1, params={
+            "group": "G1", "subject": "Английский язык", "fmt": "docx", "preview": True,
+        })
+        assert offered.status_code == 200, offered.text
+        assert offered.headers["cache-control"] == "no-store"
+        cells = [cell for table in offered.json()["tables"]
+                 for row in table.get("rows", []) for cell in row]
+        assert any(cell.split()[:1] == ["Иванов"] for cell in cells)
+        assert all(cell.split()[:1] != ["Петров"] for cell in cells)
+
 
 def test_unassigned_student_invisible_to_either_teacher_until_curator_sorts_them(client):
     """Преподаватель ОДНОЙ подгруппы чужого студента в своём ростере не видит — показать

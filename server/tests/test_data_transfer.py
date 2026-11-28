@@ -21,6 +21,43 @@ import pytest
 from conftest import make_admin, make_teacher
 
 
+def test_office_inspect_extracts_shifted_xlsx_docx_and_csv_without_writing(client):
+    from app.data_transfer import office_tables
+    from docx import Document
+    from openpyxl import Workbook
+
+    book = Workbook()
+    book.active.append(["Ведомость за ноябрь"])
+    book.active.append([None, "Баллы", "ФИО"])
+    book.active.append([None, 5, "Иванов Пётр"])
+    book.active.append([None, None, "Петров Иван"])
+    book.active["B4"] = "=2+2"
+    blob = io.BytesIO()
+    book.save(blob)
+    headers = make_teacher(client, make_admin(client))
+    response = client.post("/web/office/tables", headers=headers,
+                           files={"file": ("scores.xlsx", blob.getvalue())})
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["tables"][0]["rows"][2:] == [
+        ["", "5", "Иванов Пётр"], ["", "", "Петров Иван"],
+    ]
+
+    doc = Document()
+    doc.add_paragraph("Оценки за контрольную")
+    table = doc.add_table(rows=1, cols=2)
+    table.rows[0].cells[0].text = "Имя"
+    table.rows[0].cells[1].text = "Фамилия"
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    assert office_tables(buffer.getvalue(), "docx")[0]["rows"] == [["Имя", "Фамилия"]]
+    assert office_tables("ФИО;Балл\nИванов Пётр;5\n".encode("cp1251"), "csv")[0]["rows"] == [
+        ["ФИО", "Балл"], ["Иванов Пётр", "5"],
+    ]
+    assert client.post("/web/office/tables", files={"file": ("grades.xlsx", b"bad")}).status_code == 401
+    assert client.post("/web/office/tables", files={"file": ("grades.xlsx", b"bad")}, headers=headers).status_code == 400
+
+
 def _add_student(client, admin, login="ivanov", group="ИС-21", surname="Иванов"):
     from app.security import hash_password
     r = client.post("/sync/push", json={"changes": {"users": [{

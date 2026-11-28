@@ -145,6 +145,14 @@ export const studentApi = {
 }
 
 // ПРЕПОДАВАТЕЛЬ ───────────────────────────────────────────────────────────────────
+export const officeApi = {
+  tables: (file) => {
+    const form = new FormData()
+    form.append('file', file)
+    return api.post('/web/office/tables', form)
+  },
+}
+
 export const teacherApi = {
   overview: () => api.get('/web/teacher/overview'),
   // Смена шкалы оценивания с переводом уже поставленных оценок (server/app/scale_conversion.py):
@@ -170,20 +178,20 @@ export const teacherApi = {
   //⚠️ `student_id` НЕОБЯЗАТЕЛЕН и передаётся, когда журнал его знает (J08): у двух
   //полных тёзок в группе сервер иначе выбирает первого попавшегося. Не знаем — сервер
   //ищет по ФИО и при неоднозначности честно отказывает, а не гадает.
-  setGrade: (surname, name, lesson_id, grade, student_id = '') =>
-    api.post('/web/teacher/grade', { surname, name, lesson_id, grade, student_id }),
+  setGrade: (surname, name, lesson_id, grade, student_id = '', base_seq) =>
+    api.post('/web/teacher/grade', { surname, name, lesson_id, grade, student_id, base_seq }),
   // Занятия/пары (Phase B): наполнение журнала. id = uuid на сервере.
   createLesson: (payload) => api.post('/web/teacher/lesson', payload),
   updateLesson: (id, payload) => api.put(`/web/teacher/lesson/${encodeURIComponent(id)}`, payload),
   deleteLesson: (id) => api.delete(`/web/teacher/lesson/${encodeURIComponent(id)}`),
   // Экспорт журнала (fmt=xlsx|docx) за выбранный семестр. Единый стиль TNR 14, ч/б.
   journalExport: (group, subject, params = {}) =>
-    api.get('/web/teacher/journal-export', { params: { group, subject, ...params }, responseType: 'blob' }),
+    api.get('/web/teacher/journal-export', { params: { group, subject, ...params }, responseType: params.preview ? 'json' : 'blob' }),
   // Итоговые оценки за семестр (промежуточная аттестация) + ведомость (fmt=xlsx|docx).
   setTermGrade: (payload) => api.post('/web/teacher/term-grade', payload),
   termGrades: (group, subject, params = {}) => api.get('/web/teacher/term-grades', { params: { group, subject, ...params } }),
   vedomost: (group, subject, params = {}) =>
-    api.get('/web/teacher/vedomost', { params: { group, subject, ...params }, responseType: 'blob' }),
+    api.get('/web/teacher/vedomost', { params: { group, subject, ...params }, responseType: params.preview ? 'json' : 'blob' }),
 }
 
 // УЧЕБНЫЙ ПЕРИОД (год/семестр) ────────────────────────────────────────────────────
@@ -491,8 +499,8 @@ export const scheduleApi = {
     peekCached('/web/schedule/teacher', scheduleTeacherParams(name, category)),
   // Выгрузка расписания группы файлом (fmt: xlsx|docx). Строится из ТОГО ЖЕ слитого
   // расписания (портал + правки админа), что показано на сайте.
-  exportFile: (group, fmt = 'xlsx', category = '') =>
-    api.get('/web/schedule/export', { params: { group, fmt, category }, responseType: 'blob' }),
+  exportFile: (group, fmt = 'xlsx', category = '', options = {}) =>
+    api.get('/web/schedule/export', { params: { group, fmt, category, ...options }, responseType: options.preview ? 'json' : 'blob' }),
 }
 
 // РОДИТЕЛЬ — самый ограниченный кабинет: журнал своих детей и Вектор по ним же.
