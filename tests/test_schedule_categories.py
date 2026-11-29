@@ -183,7 +183,7 @@ def test_dated_parser_known_lesson_manually_verified():
     mon = gs.weeks[1]["Пнд, 06 апреля"]
     p5 = next(l for l in mon if l.pair_no == 5)
     assert p5.subject == "Инженерная и компьютерная графика"
-    assert p5.teacher == "Прудова Л.Ю."     # НЕ капсом — регрессия на _TEACHER_RE_DATED
+    assert p5.teacher == "Прудова Л.Ю."
     assert p5.room == "732"
 
 
@@ -195,11 +195,10 @@ def test_dated_parser_ignores_double_underscore_artifact():
 
 
 def test_dated_parser_does_not_leak_into_regular_parse_cell():
-    """Обычный parse_cell (дефолт _TEACHER_RE, капсом) НЕ должен матчить фамилию
-    в обычном регистре — иначе была бы регрессия для колледжа/бакалавриата."""
+    """Обычные страницы требуют фамилию заглавными буквами."""
     ls = P.parse_cell("лек.Инженерная и компьютерная графика Прудова Л.Ю. а.732")
     assert ls is not None
-    assert ls.teacher == ""             # не капсом — дефолтный _TEACHER_RE не находит
+    assert ls.teacher == ""
     assert "Прудова" in ls.subject      # осталось в названии предмета как есть
 
 

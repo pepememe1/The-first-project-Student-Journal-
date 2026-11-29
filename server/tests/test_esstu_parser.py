@@ -23,7 +23,9 @@ test_esstu_parser.py — parsers/esstu_parser.py на РЕАЛЬНЫХ сним�
 Тесты, которым PDF не нужен, теперь идут всегда.
 """
 import pathlib
+from io import BytesIO
 
+import openpyxl
 import pytest
 
 try:
@@ -44,6 +46,37 @@ def _require_pdfplumber():
 from app.parsers import esstu_parser as P  # noqa: E402
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("36,5", 36.5), ("1\u00a0234,50", 1234.5), ("36 / 72", None),
+    ("раздел 3", None), ("8\n9", None), ("8\n900", None), (float("nan"), None),
+    (-12, None), (True, None), (float("inf"), None),
+])
+def test_plan_number_is_one_complete_nonnegative_value(raw, expected):
+    assert P._to_number(raw) == expected
+
+
+def test_plan_name_normalizes_word_processor_layout_without_losing_punctuation():
+    rows = [["ОП.01", "Информаци\u00adонные\u200bтехнологии\n(теория и практика)", "36"]]
+    result = P._pdf_table_to_rows(rows, hours_col=2)
+    assert result[0]["subject"] == "Информационные технологии (теория и практика)"
+
+
+def test_xlsx_plan_uses_values_from_valid_columns_with_empty_first_cell():
+    workbook = openpyxl.Workbook()
+    worksheet = workbook.active
+    worksheet.append([None, "Дисци\u00adплина", "Часы", "Семестр"])
+    worksheet.append([None, "Информационные\nтехнологии", "72,5", "2"])
+    worksheet.append([None, "Физика", "36 / 72", "1"])
+    worksheet.append([None, "История", 36, "2,5"])
+    with BytesIO() as content:
+        workbook.save(content)
+        result = P._parse_xlsx_plan(content.getvalue())
+    assert [(row["subject"], row["hours"], row["hours_by_semester"]) for row in result] == [
+        ("Информационные технологии", 72.5, {2: 72.5}),
+        ("История", 36, {}),
+    ]
 
 
 class _FakeResponse:

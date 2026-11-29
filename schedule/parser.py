@@ -29,6 +29,9 @@ from html import unescape
 
 import requests
 
+from portal_text import normalize_table_text
+from teacher_match import PORTAL_FIELD_SEPARATORS, find_portal_names, portal_name_parts
+
 from .model import (
     Lesson, GroupSchedule, Snapshot, WEEKDAYS, DEFAULT_PAIR_TIMES,
     strip_subgroup_tag,
@@ -85,36 +88,14 @@ _KIND_RE = re.compile(r"^\s*(лек|пр|лаб|аб|сем|конс|зач|эк
 
 #Аудитория: «а.<токен>» до пробела. Реальные номера без пробелов внутри
 #(«0310», «15-463и/д», «9-Спорт2»). Берём первую — вторая (подгруппа) уйдёт в extra.
-_ROOM_RE = re.compile(r"а\.(\S+)")
-
-#ФАМИЛИЯ И.О. — фамилия заглавными (≥2 буквы), затем 1-2 инициала с точками.
-#Пример: «ШАГДУРОВА А.И.», «КИМ С.В.». Кириллица + возможный дефис в фамилии.
-_TEACHER_RE = re.compile(
-    r"([А-ЯЁ][А-ЯЁ\-]{1,}(?:\s+[А-ЯЁ][А-ЯЁ\-]+)?)\s+([А-ЯЁ]\.\s?[А-ЯЁ]?\.?)"
-)
+# Пробел после точки допустим у номера аудитории, но «А. И.» — инициалы.
+_ROOM_RE = re.compile(r"(?<!\w)(?:[аА]\.\s*(?=\d|онлайн\b)|а\.(?=[^\W\d_]{2}))(\S+)")
 
 #«N курс» — заголовок столбца в индексе категории (разведано вживую на все 4
 #категории, 3.5.5): ОДНА таблица, первая строка — заголовок «1 курс».."N курс"
 #(N не фиксировано — на живых данных встречалось 6), дальше группы, каждая в
 #столбце СВОЕГО курса. Число пробелов вокруг слова непостоянно.
 _COURSE_HEADER_RE = re.compile(r"(\d+)\s*курс", re.IGNORECASE)
-
-#То же самое, но фамилия ОБЫЧНЫМ регистром (заглавная первая буква, дальше
-#строчные) — так пишут преподавателя на сессионных страницах (Заочное 1/2):
-#«Прудова Л.Ю.», не «ПРУДОВА Л.Ю.». Проверено живым разбором zo1/1.htm —
-#используется ТОЛЬКО в parse_group_page_dated, не в общем parse_cell по
-#умолчанию, чтобы не плодить ложные срабатывания на обычных страницах.
-#⚠️ БЕЗ «второго слова фамилии» (в отличие от _TEACHER_RE выше): многие реальные
-#предметы — само по себе одно капитализированное слово («Химия», «История»,
-#«Физика»), и опциональное продолжение ловило бы СЛЕДУЮЩЕЕ слово (настоящую
-#фамилию) как «вторую часть фамилии», сдвигая границу предмета в 0 символов —
-#поймано тестом test_group_schedule_dated_category_end_to_end на «Химия Петров
-#П.П.» (без этого урезания фамилия «съедала» весь предмет). Одиночных
-#Title-Case фамилий из двух слов в реальных данных не встречено.
-_TEACHER_RE_DATED = re.compile(
-    r"([А-ЯЁ][а-яё\-]{2,})\s+([А-ЯЁ]\.\s?[А-ЯЁ]?\.?)"
-)
-
 
 def fetch_text(url: str, timeout: int = 20) -> str:
     """Скачивает страницу и декодирует из windows-1251.
@@ -263,8 +244,7 @@ class _IndexTableParser(HTMLParser):
 _SUBGROUP_MARK_RE = re.compile(r"-\s*([12])\s*п/г", re.IGNORECASE)
 
 
-def parse_cell_all(text: str, pair_no: int = 0, time: str = "",
-                   teacher_re: re.Pattern = _TEACHER_RE) -> list:
+def parse_cell_all(text: str, pair_no: int = 0, time: str = "") -> list[Lesson]:
     """Все занятия одной клетки — их бывает ДВА.
 
     🔥 ЗАЧЕМ (01.09.2026, находка Ярослава на живом расписании). Портал кладёт в одну
@@ -296,7 +276,7 @@ def parse_cell_all(text: str, pair_no: int = 0, time: str = "",
 
     marks = list(_SUBGROUP_MARK_RE.finditer(raw))
     if len(marks) < 2:
-        one = parse_cell(raw, pair_no=pair_no, time=time, teacher_re=teacher_re)
+        one = parse_cell(raw, pair_no=pair_no, time=time)
         if one is None:
             return []
         if marks:
@@ -333,7 +313,7 @@ def parse_cell_all(text: str, pair_no: int = 0, time: str = "",
         #обеих подгрупп. Второй кусок без него разобрался бы как предмет без типа.
         if i and kind_prefix and not _KIND_RE.match(piece):
             piece = kind_prefix + piece
-        lesson = parse_cell(piece, pair_no=pair_no, time=time, teacher_re=teacher_re)
+        lesson = parse_cell(piece, pair_no=pair_no, time=time)
         if lesson is None:
             continue
         lesson.subgroup = subgroup
@@ -348,26 +328,21 @@ def parse_cell_all(text: str, pair_no: int = 0, time: str = "",
     return out
 
 
-def parse_cell(text: str, pair_no: int = 0, time: str = "",
-              teacher_re: re.Pattern = _TEACHER_RE) -> Lesson | None:
+def parse_cell(text: str, pair_no: int = 0, time: str = "", *,
+               dated: bool = False) -> Lesson | None:
     """Разбирает текст одной клетки в Lesson. Пустая клетка («_») → None.
 
-    Разбор best-effort: сначала срезаем тип («лек.»), потом вытаскиваем аудиторию и
-    преподавателя, остаток считаем названием предмета. Что не уложилось — в extra.
-    Сырой текст всегда сохраняем в raw.
-
-    teacher_re — сессионные страницы (Заочное) пишут фамилию НЕ капсом
-    («Прудова Л.Ю.», а не «ШАГДУРОВА А.И.» как везде остальном) —
-    parse_group_page_dated передаёт свой вариант регулярки, не трогая дефолт
-    (чтобы не плодить ложные срабатывания на обычных страницах, где регистр
-    внутри названия предмета — единственный сигнал «это не фамилия»)."""
+    Преподаватель завершается у первой аудитории или конца ячейки.
+    Сессионные страницы (dated) допускают фамилию в обычном регистре.
+    Сырой текст сохраняется в raw, а неоднозначный хвост — в extra.
+    """
     raw = (text or "").strip()
+    rest = normalize_table_text(raw)
     #«Окно» — «_», но на сессионных страницах (Заочное) слипшиеся ячейки иногда
     #дают «_ _»/«_  _» вместо одной «_» — тоже пусто, не реальный текст занятия.
-    if not raw or not raw.strip("_ "):
+    if not rest.strip("_ "):
         return None
 
-    rest = raw
     kind = ""
     m = _KIND_RE.match(rest)
     if m:
@@ -378,35 +353,29 @@ def parse_cell(text: str, pair_no: int = 0, time: str = "",
             kind = "лаб"
         rest = rest[m.end():]
 
-    #Аудитория(и): первая «а.…». Возможны две (подгруппы) — вторую отправим в extra.
-    room = ""
-    rooms = _ROOM_RE.findall(rest)
-    if rooms:
-        room = rooms[0].strip()
+    room_match = _ROOM_RE.search(rest)
+    room = room_match[1] if room_match else ""
+    lesson_text = rest[:room_match.start()].rstrip() if room_match else rest
+    after_room = rest[room_match.end():].strip(" .-—") if room_match else ""
 
-    #Преподаватель: первый «Фамилия И.О.». Из остатка вырезаем найденного
-    #преподавателя и аудиторию, чтобы получить чистое название предмета.
+    # Одно слово перед инициалами — фамилия. Соседнее слово может быть названием
+    # дисциплины, даже если оно написано заглавными буквами.
+    candidates = [
+        match for match in find_portal_names(lesson_text)
+        if match["surname"].isupper() or (dated and match["surname"].istitle())
+    ]
+    subject = lesson_text.strip(" -—")
     teacher = ""
-    tm = teacher_re.search(rest)
-    if tm:
-        teacher = re.sub(r"\s+", " ", f"{tm.group(1)} {tm.group(2)}").strip()
-
-    subject = rest
-    if tm:
-        #предмет — это то, что ДО фамилии преподавателя
-        subject = rest[:tm.start()].strip()
-    #убираем «а.…» из предмета, если фамилии не было и аудитория попала в subject
-    subject = _ROOM_RE.sub("", subject).strip()
-    subject = subject.strip(" .-—")
-
-    #«extra» — всё, что идёт после первого преподавателя (вторая подгруппа/сноска).
-    extra = ""
-    if tm:
-        tail = rest[tm.end():].strip()
-        #отрежем аудиторию первой подгруппы из начала хвоста
-        tail = _ROOM_RE.sub("", tail, count=1).strip(" .-—")
-        if tail:
-            extra = tail
+    extra = after_room
+    if candidates and not lesson_text[candidates[-1].end():].strip(PORTAL_FIELD_SEPARATORS):
+        start = candidates[0].start()
+        subject = lesson_text[:start].strip(" .-—")
+        if len(candidates) == 1:
+            surname, first, patronymic = portal_name_parts(candidates[0])
+            initials = f"{first}.{patronymic}." if patronymic else f"{first}."
+            teacher = f"{surname} {initials}"
+        else:
+            extra = " ".join(part for part in (lesson_text[start:], after_room) if part)
 
     return Lesson(pair_no=pair_no, time=time, kind=kind, subject=subject,
                   teacher=teacher, room=room, raw=raw, extra=extra)
@@ -520,8 +489,7 @@ def parse_group_page_dated(html: str, name: str = "", href: str = "") -> GroupSc
         for i in range(1, min(len(row), 9)):        # до 8 пар
             pair_no = i
             time = pair_times[i - 1] if i - 1 < len(pair_times) else ""
-            ls = parse_cell(row[i], pair_no=pair_no, time=time,
-                           teacher_re=_TEACHER_RE_DATED)
+            ls = parse_cell(row[i], pair_no=pair_no, time=time, dated=True)
             if ls is not None:
                 lessons.append(ls)
         if lessons:

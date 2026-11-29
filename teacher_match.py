@@ -30,15 +30,44 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import cast
+
+from portal_text import normalize_table_text
 
 #Токен-инициалы: «И.О.», «И.О», «И.» — точки могут отсутствовать у последней буквы.
 _INITIALS_RE = re.compile(r"^([А-ЯЁA-Z])\.?\s*([А-ЯЁA-Z])?\.?$", re.IGNORECASE)
 
-#Короче трёх букв фамилий не бывает. Нужно, чтобы аббревиатура в конце названия
-#предмета («…разработки ПО», «Основы БЖ») не становилась фамилией, когда преподавателя
-#в строке нет вовсе.
+# Для одиночного слова без инициалов порог строже, чем для полного имени.
+# Так двухбуквенную аббревиатуру не принимаем за фамилию.
 _MIN_SURNAME_LEN = 3
+
+_PORTAL_LETTER = "[А-ЯЁҮӨҺ]"
+_SURNAME = rf"{_PORTAL_LETTER}{{2,}}(?:[-‐‑]{_PORTAL_LETTER}{{2,}})*"
+_SURNAME_RE = re.compile(_SURNAME, re.IGNORECASE)
+_PORTAL_NAME_RE = re.compile(
+    rf"(?<![\w‐‑-])(?P<surname>{_SURNAME})\s+"
+    rf"(?P<first>{_PORTAL_LETTER})\.(?:\s*(?P<patronymic>{_PORTAL_LETTER})\.?)?"
+    r"(?![\w.])",
+    re.IGNORECASE,
+)
+_EPONYM_RE = re.compile(r"\b(?:им\.|имени)\s*$", re.IGNORECASE)
+_SURNAME_DASHES = str.maketrans({"‐": "-", "‑": "-"})
+PORTAL_FIELD_SEPARATORS = " .,:;() /\\–—-"
+
+
+def find_portal_names(text: str) -> list[re.Match[str]]:
+    """Находит фамилии с инициалами в нормализованном тексте одной ячейки."""
+    return [
+        match for match in _PORTAL_NAME_RE.finditer(text)
+        if not _EPONYM_RE.search(text[:match.start()])
+    ]
+
+
+def portal_name_parts(match: re.Match[str]) -> tuple[str, str, str]:
+    return (
+        match["surname"].translate(_SURNAME_DASHES),
+        match["first"].upper(),
+        (match["patronymic"] or "").upper(),
+    )
 
 
 def _is_initials(tok: str) -> bool:
@@ -75,10 +104,10 @@ def normalize(s: str) -> str:
     if not s:
         return ""
     s = unicodedata.normalize("NFKC", str(s)).translate(_JUNK_CHARS)
-    return " ".join(s.split())
+    return normalize_table_text(s).translate(_SURNAME_DASHES)
 
 
-def parse_portal_name(raw: str) -> tuple:
+def parse_portal_name(raw: str) -> tuple[str, str, str]:
     """Разбирает строку портала в `(фамилия, инициал_имени, инициал_отчества)`.
 
     Возвращает `("", "", "")`, если фамилию выделить не удалось — это честный отказ, а
@@ -93,41 +122,22 @@ def parse_portal_name(raw: str) -> tuple:
     нет. Такое сопоставление заведомо слабее — на однофамильцах оно неоднозначно, и
     вызывающий обязан это учитывать (см. `match_teacher`).
     """
-    s = normalize(raw)
-    if not s:
-        return ("", "", "")
+    s = normalize_table_text(raw or "").strip(PORTAL_FIELD_SEPARATORS.replace(".", ""))
+    matches = find_portal_names(s)
+    if len(matches) == 1 and not s[matches[0].end():].strip(PORTAL_FIELD_SEPARATORS):
+        surname, first, patronymic = portal_name_parts(matches[0])
+        return (surname.upper(), first, patronymic)
+
+    # В старых записях встречается отдельно записанная фамилия без точек и инициалов.
+    # Последнее слово произвольной фразы не годится даже как слабое совпадение.
     parts = s.split()
-
-    #ХВОСТ ИНИЦИАЛОВ, а не один токен. Портал пишет и «Л.Ф.», и «Л. Ф.» — во втором
-    #случае поиск «последнего токена-инициалов» дал бы фамилию «Л.», то есть первый же
-    #разнесённый вариант сопоставлялся бы в никуда. Отступаем влево, пока идут инициалы.
-    tail = len(parts)
-    while tail > 0 and _is_initials(parts[tail - 1]):
-        tail -= 1
-
-    if tail < len(parts) and tail > 0:
-        letters = []
-        for tok in parts[tail:]:
-            #Хвост parts[tail:] набран цикл выше только из токенов, прошедших _is_initials,
-            #то есть эта же регулярка по ним заведомо срабатывает.
-            m = cast("re.Match[str]", _INITIALS_RE.match(tok))
-            letters.append((m.group(1) or "").upper())
-            if m.group(2):
-                letters.append(m.group(2).upper())
-        first = letters[0] if letters else ""
-        patr = letters[1] if len(letters) > 1 else ""
-        return (parts[tail - 1].upper(), first, patr)
-
-    #Инициалов нет вовсе (или строка из одних инициалов) — фамилией считаем последний
-    #«словесный» токен: у портала мусор липнет СЛЕВА, а не справа.
-    #⚠️ Куски короче трёх букв отбрасываем: в строке «Технология разработки ПО»
-    #преподавателя НЕТ вовсе, и «ПО» здесь — хвост названия предмета. Без этого условия
-    #оно становилось бы фамилией, а честный отказ («не разобрал») превращался бы в
-    #уверенную ошибку — то есть ровно в то, чего разбор избегает по построению.
-    words = [w for w in parts
-             if any(ch.isalpha() for ch in w) and not _is_initials(w)
-             and len([ch for ch in w if ch.isalpha()]) >= _MIN_SURNAME_LEN]
-    return (words[-1].upper(), "", "") if words else ("", "", "")
+    if parts and len(parts[0]) >= _MIN_SURNAME_LEN and _SURNAME_RE.fullmatch(parts[0]):
+        surname = parts[0].translate(_SURNAME_DASHES).upper()
+        if len(parts) == 1:
+            return (surname, "", "")
+        if len(parts) == 2 and len(parts[1]) == 1 and _is_initials(parts[1]):
+            return (surname, parts[1].upper(), "")
+    return ("", "", "")
 
 
 def account_key(surname: str, name: str, patronymic: str = "") -> tuple:

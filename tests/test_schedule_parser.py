@@ -7,6 +7,8 @@ test_schedule_parser.py — парсер расписания на СОХРАН�
 """
 import os
 
+import pytest
+
 from schedule import parse_group_page, parse_cell
 from schedule.parser import list_college_groups
 from schedule.model import WEEKDAYS
@@ -78,6 +80,33 @@ def test_parse_group_page_known_lesson():
     phys = [l for l in mon if l.subject == "Физика"]
     assert phys, "Физика в понедельник не найдена"
     assert phys[0].teacher == "ШАГДУРОВА А.И."
+
+
+def test_discipline_abbreviation_is_preserved_on_real_portal_page():
+    group = parse_group_page(_load_fixture(), name="К15/1")
+    lessons = [lesson for _, _, lesson in group.all_lessons() if "ОБЗР" in lesson.raw]
+    assert len(lessons) == 2
+    assert {(lesson.subject, lesson.teacher) for lesson in lessons} == {
+        ("ОБЗР", "РИНЧИНОВА С.Б."),
+    }
+
+
+@pytest.mark.parametrize(("raw", "subject", "teacher", "room"), [
+    ("лек.АФХД ИВАНОВА-ПЕТРОВА Л. Ф. а.101", "АФХД", "ИВАНОВА-ПЕТРОВА Л.Ф.", "101"),
+    ("лек.Физика Е\u0308ЛКИН\u200bА.И. а.101", "Физика", "ЁЛКИН А.И.", "101"),
+    ("лек.Физика Е\u00ad\u0308ЛКИН а.и. а.101", "Физика", "ЁЛКИН А.И.", "101"),
+    ("лек.Физика КИМ С.В.- а.101", "Физика", "КИМ С.В.", "101"),
+    ("пр.Физика им. ЛАНДАУ Л.Д. а.101", "Физика им. ЛАНДАУ Л.Д.", "", "101"),
+    ("пр.Физика ИВАНОВ И.И., ПЕТРОВ П.П. а.101", "Физика", "", "101"),
+    ("пр.Основы права. ИВАНОВ И.И. а. 101", "Основы права", "ИВАНОВ И.И.", "101"),
+    ("пр.Физика а.101 КИМ С.В.", "Физика", "", "101"),
+    ("лек.Технология разработки ПО а.101", "Технология разработки ПО", "", "101"),
+])
+def test_teacher_requires_a_complete_name_in_the_lesson_field(raw, subject, teacher, room):
+    lesson = parse_cell(raw)
+    assert lesson is not None
+    assert (lesson.subject, lesson.teacher, lesson.room) == (subject, teacher, room)
+    assert lesson.raw == raw
 
 
 def test_group_subjects_collected():

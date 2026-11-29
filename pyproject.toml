@@ -275,7 +275,7 @@ files = ["app_paths.py", "college_clock.py", "data/app_settings.py", "data/audit
          "desktop/route_policy.py", "desktop/server_admin.py", "desktop/single_instance.py",
          "desktop/temp_cache.py", "desktop/webview2_app.py", "desktop/webview2_shell.py",
          "desktop_update.py", "doctor.py", "dropout_risk.py", "estimators.py", "grading.py",
-         "log.py", "main.py", "ota_files.py", "profanity_filter.py", "reminder_parse.py",
+         "log.py", "main.py", "ota_files.py", "portal_text.py", "profanity_filter.py", "reminder_parse.py",
          "schedule/model.py", "schedule/parser.py", "server/app/account_sessions.py",
          "server/app/activity_grading.py", "server/app/activity_state.py",
          "server/app/alarm.py", "server/app/alarm_watch.py", "server/app/audit.py",

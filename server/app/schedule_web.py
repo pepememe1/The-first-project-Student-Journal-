@@ -27,6 +27,8 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
+from teacher_match import account_key_from_full_name, parse_portal_name, score  # noqa: E402
+
 _lock = threading.Lock()
 _disk_lock = threading.Lock()
 _TTL = 3 * 3600                      # как автo-обновление в десктопе (кэш старше 3ч → рефреш)
@@ -408,29 +410,33 @@ def warm(category: str = ""):
         print(f"[schedule_web] прогрев не удался: {e}")
 
 
-def match_teacher(full_name: str, names: list) -> str:
+def match_teacher(full_name: str, names: list[str]) -> str:
     """Ищет преподавателя портала по ФИО пользователя. На портале — «Иванов И.И.»,
     в аккаунте — «Иванов Иван Иванович»: сравниваем фамилию + инициалы."""
-    fn = (full_name or "").strip().lower()
-    if not fn:
-        return ""
-    parts = fn.split()
-    surname = parts[0]
-    inits = "".join(p[0] for p in parts[1:3] if p)
-    for t in names:
-        tp = (t or "").lower().replace(".", " ").split()
-        if not tp or tp[0] != surname:
-            continue
-        tinits = "".join(p[0] for p in tp[1:3] if p)
-        if not inits or not tinits or tinits == inits[:len(tinits)]:
-            return t
-    return ""
+    account = account_key_from_full_name(full_name)
+    candidates: dict[tuple[str, str, str], tuple[int, str]] = {}
+    for name in names:
+        key = parse_portal_name(name)
+        value = score(key, account)
+        if value:
+            candidates.setdefault(key, (value, name))
+    best = max((value for value, _ in candidates.values()), default=0)
+    winners = [name for value, name in candidates.values() if value == best]
+    return winners[0] if len(winners) == 1 else ""
 
 
 def teacher_weeks(snap, name: str) -> dict | None:
     """Недели преподавателя из teacher_index в JSON-виде: {week: {day: [пары]}};
     в каждую пару добавляем group — преподавателю важно, у кого он ведёт."""
-    weeks = (snap.teacher_index or {}).get(name)
+    key = parse_portal_name(name)
+    weeks: dict = {}
+    for label, label_weeks in (snap.teacher_index or {}).items():
+        if label != name and (not key[0] or parse_portal_name(label) != key):
+            continue
+        # Старый снимок мог хранить разные пробелы и точки как разные записи.
+        for week, days in label_weeks.items():
+            for day, entries in days.items():
+                weeks.setdefault(week, {}).setdefault(day, []).extend(entries)
     if not weeks:
         return None
     out: dict = {}

@@ -7,6 +7,7 @@ test_schedule_categories_web.py — /web/schedule* с параметром categ
 ни в одном байте.
 """
 from app import schedule_web
+from schedule.model import Lesson, Snapshot
 from schedule import parser as P
 from conftest import make_admin
 
@@ -20,6 +21,30 @@ def _fake_fetch_factory(index_html: str, group_html: str):
 def setup_function(_):
     """TTL-кэш schedule_web — модульный, между тестами не сбрасывается сам."""
     schedule_web.invalidate_all()
+
+
+def test_teacher_lookup_prefers_exact_initials_and_rejects_ties():
+    lookup = schedule_web.match_teacher
+    assert lookup("Иванов Иван Иванович", ["ИВАНОВ И.", "ИВАНОВ И.И."]) == "ИВАНОВ И.И."
+    assert lookup("Иванов Иван", ["ИВАНОВ И.И.", "ИВАНОВ И.П."]) == ""
+    assert lookup("Иванов Иван Иванович", ["АФХД ИВАНОВ И.И."]) == "АФХД ИВАНОВ И.И."
+
+
+def test_old_snapshot_spelling_variants_keep_both_lessons():
+    snapshot = Snapshot.from_dict({
+        "teacher_index": {
+            "ИВАНОВ И.И.": {"1": {"Пнд": [
+                {"group": "К1", "lesson": Lesson(pair_no=2, subject="Физика").to_dict()},
+            ]}},
+            "ИВАНОВ И. И.": {"1": {"Пнд": [
+                {"group": "К2", "lesson": Lesson(pair_no=1, subject="Физика").to_dict()},
+            ]}},
+        },
+    })
+    matched = schedule_web.match_teacher("Иванов Иван Иванович", snapshot.teachers())
+    weeks = schedule_web.teacher_weeks(snapshot, matched)
+    assert weeks is not None
+    assert [lesson["group"] for lesson in weeks["1"]["Пнд"]] == ["К2", "К1"]
 
 
 def test_categories_endpoint_lists_four_with_dated_flags(client):

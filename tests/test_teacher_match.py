@@ -166,3 +166,8 @@ def test_short_abbreviation_never_becomes_a_surname():
     assert TM.parse_portal_name("Основы БЖ")[0] != "БЖ"
     # А настоящая короткая фамилия при этом жива.
     assert TM.parse_portal_name("Технология разработки ПО КИМ А.Б.") == ("КИМ", "А", "Б")
+
+
+def test_plain_discipline_is_not_an_account_surname():
+    assert TM.parse_portal_name("Технология разработки ПО") == ("", "", "")
+    assert TM.parse_portal_name("КИМ И.И. / ПЕТРОВ П.П.") == ("", "", "")

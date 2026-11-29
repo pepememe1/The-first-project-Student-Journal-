@@ -99,12 +99,15 @@ HTML-парсеров — тот же приём, что и у schedule/parser.p
 from __future__ import annotations
 
 import logging
+import math
 import re
 from html import unescape
 from html.parser import HTMLParser
 from io import BytesIO
 
 import requests
+
+from portal_text import normalize_table_text
 
 logger = logging.getLogger("esstu_parser")
 
@@ -141,17 +144,28 @@ def _absolute(url: str) -> str:
     return BASE_URL + "/" + url
 
 
-def _to_number(v):
-    """Строка/число из ячейки таблицы → float либо None (пусто/не число)."""
-    if v is None:
+_PLAN_NUMBER_RE = re.compile(
+    r"(?:[0-9]{1,3}(?:[ \u00a0\u202f][0-9]{3})+|[0-9]+)(?:[.,][0-9]+)?"
+)
+
+
+def _to_number(value: object) -> float | None:
+    """Читает целую числовую ячейку с часами, ЗЕТ или номером семестра."""
+    if isinstance(value, bool):
         return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    s = str(v).strip().replace(",", ".").replace("\xa0", "")
-    if not s:
+    if isinstance(value, str):
+        text = value.strip()
+        if not _PLAN_NUMBER_RE.fullmatch(text):
+            return None
+        # Внутри числа допустимы пробелы группировки, но перенос разделяет значения.
+        value = float("".join(text.split()).replace(",", "."))
+    if not isinstance(value, (int, float)):
         return None
-    m = re.search(r"-?\d+(\.\d+)?", s)
-    return float(m.group(0)) if m else None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) and number >= 0 else None
 
 
 def _zet_from_hours(hours):
@@ -618,8 +632,7 @@ def _pdf_table_to_rows(table: list[list], hours_col: int, sem_base=None, sem_per
         index = str(row[index_col]).strip()
         if not _DISCIPLINE_INDEX_RE.match(index):
             continue
-        name = re.sub(r"\s+", " ",
-                      str((row[name_col] if name_col < len(row) else "") or "").strip())
+        name = normalize_table_text(str((row[name_col] if name_col < len(row) else "") or ""))
         if not name:
             continue
         hours = _to_number(row[hours_col]) if hours_col < len(row) else None
@@ -741,13 +754,13 @@ def _parse_xlsx_plan(content: bytes) -> list[dict]:
         return []
 
     def norm(v) -> str:
-        return re.sub(r"\s+", " ", str(v or "")).strip().lower()
+        return normalize_table_text(str(v or "")).lower()
 
     out: list[dict] = []
     for ws in wb.worksheets:
         col = {}
         header_row_idx = None
-        for row in ws.iter_rows(max_row=30):
+        for row_number, row in enumerate(ws.iter_rows(max_row=30), 1):
             texts = [norm(c.value) for c in row]
             hits = {}
             for i, text in enumerate(texts):
@@ -762,7 +775,7 @@ def _parse_xlsx_plan(content: bytes) -> list[dict]:
                 elif "semester" not in hits and "семестр" in text:
                     hits["semester"] = i
             if "subject" in hits and ("hours" in hits or "zet" in hits):
-                header_row_idx = row[0].row
+                header_row_idx = row_number
                 col = hits
                 break
         if header_row_idx is None:
@@ -771,7 +784,7 @@ def _parse_xlsx_plan(content: bytes) -> list[dict]:
         sheet_rows = []
         for row in ws.iter_rows(min_row=header_row_idx + 1):
             name_cell = row[col["subject"]].value if col.get("subject") is not None else None
-            name = str(name_cell).strip() if name_cell is not None else ""
+            name = normalize_table_text(str(name_cell)) if name_cell is not None else ""
             if not name:
                 continue
             hours = _to_number(row[col["hours"]].value) if "hours" in col else None
@@ -779,6 +792,9 @@ def _parse_xlsx_plan(content: bytes) -> list[dict]:
             semester = _to_number(row[col["semester"]].value) if "semester" in col else None
             if hours is None and zet is None:
                 continue
+            hours_by_semester = {}
+            if hours and semester is not None and semester.is_integer() and 1 <= semester <= _SEMESTER_COUNT:
+                hours_by_semester[int(semester)] = hours
             sheet_rows.append({
                 "subject": name,
                 "index": "",
@@ -787,11 +803,12 @@ def _parse_xlsx_plan(content: bytes) -> list[dict]:
                 #Явной сетки по всем 8 семестрам в xlsx можно и не быть — только
                 #одно число в своей колонке. Кладём его как единственный ключ,
                 #а не выдумываем остальные семестры.
-                "hours_by_semester": {int(semester): hours} if semester and hours else {},
+                "hours_by_semester": hours_by_semester,
             })
         if sheet_rows:
             out.extend(sheet_rows)
             break  # первый подходящий лист — этого достаточно
+    wb.close()
     if not out:
         logger.warning("[esstu] xlsx учебного плана открыт, но таблица дисциплин не найдена "
                        "(этот код ни разу не проверялся на настоящем файле — см. докстринг)")
