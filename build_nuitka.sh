@@ -189,9 +189,12 @@ INC="$INC --include-raw-dir=$ROOT_STAGE=gb_shared"
 # «необязательная» ветка чужой библиотеки становится обязательной ровно тогда, когда
 # основная почему-то не сработала. Экономия в полтора мегабайта здесь стоила трёх
 # сборок по девять минут — и это дешёвая цена только потому, что ошибка громкая.
+# XLSX и DOCX вызываются из сырого серверного кода. Вместе с docx нужны шаблоны
+# и native-модули lxml, а openpyxl использует et_xmlfile, если lxml недоступен.
 VENDOR="sqlalchemy pydantic pydantic_core annotated_types typing_inspection jwt \
         multipart python_multipart webauthn cbor2 pyasn1 pyasn1_modules websockets \
-        click ecdsa rsa yaml watchfiles colorama dotenv openpyxl gigachat"
+        click ecdsa rsa yaml watchfiles colorama dotenv \
+        openpyxl et_xmlfile docx lxml gigachat"
 SITE="$("$PYEXE" -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")"
 VENDOR_STAGE="$(mktemp -d)"
 for p in $VENDOR; do
@@ -203,6 +206,11 @@ for p in $VENDOR; do
   fi
   cp -r "$SITE/$p" "$VENDOR_STAGE/"
 done
+if [ ! -f "$VENDOR_STAGE/docx/templates/default.docx" ] ||
+   ! compgen -G "$VENDOR_STAGE/lxml/etree*.pyd" >/dev/null; then
+  echo "ОШИБКА: в Windows-сборке нет шаблона DOCX или расширения lxml.etree." >&2
+  exit 1
+fi
 # .dist-info подбираем ОТДЕЛЬНЫМ проходом по RECORD: имя дистрибутива и имя пакета
 # расходятся (python-jose → jose, python-multipart → multipart), и угадывать по имени
 # каталога нельзя — RECORD перечисляет реально положенные файлы, это и есть связь.
@@ -356,6 +364,9 @@ PKGS="$PKGS --include-module=typing_extensions"
 # а не точечными email.mime.text/multipart: email — самый частый источник таких сюрпризов
 # (email.utils и т.п.), а весит он как модуль считаные килобайты.
 PKGS="$PKGS --include-package=email"
+# openpyxl импортирует xml.etree из сырого пакета. Одного --include-module=xml
+# недостаточно: без подмодулей готовый .exe открывает журнал, но Excel даёт 500.
+PKGS="$PKGS --include-package=xml"
 
 # ⚠️ --include-package=webview и встроенный плагин pywebview ВМЕСТЕ НЕ РАБОТАЮТ: Nuitka
 # считает это конфликтом решений («Conflict between user and plugin decision for module
