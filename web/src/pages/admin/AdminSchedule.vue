@@ -16,7 +16,7 @@
 // только когда каждый слот — видимая зона сброса, включая пустые.
 import { ref, computed, reactive, watch, onMounted, onBeforeUnmount } from 'vue'
 import StickyXScroll from '@/components/ui/StickyXScroll.vue'
-import { onBeforeRouteLeave } from 'vue-router'
+import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { RotateCw, User, Users } from '@lucide/vue'
 import { adminApi, scheduleApi } from '@/api/endpoints'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -31,6 +31,7 @@ import { scheduleProposals } from '@/utils/officeImport'
 const toast = useToast()
 const { confirm } = useConfirm()
 const locale = useLocaleStore()
+const route = useRoute()
 
 const DAYS = ['Пнд', 'Втр', 'Срд', 'Чтв', 'Птн', 'Сбт']
 // Коды дней — те же строки, что отдаёт парсер портала (schedule/parser.py), их менять
@@ -274,6 +275,18 @@ function isConflict(day, slot) { return conflicts.has(key(day, slot)) }
 // ── Загрузка ──────────────────────────────────────────────────────────────────────
 onMounted(async () => {
   try { groups.value = (await adminApi.groups()).data.groups || [] } catch { groups.value = [] }
+  const requestedGroup = typeof route.query.group === 'string' ? route.query.group : ''
+  const requestedMode = route.query.mode === 'group' ? 'group' : ''
+  // Глубокая ссылка из списка групп разрешена только для колледжа и только
+  // после сверки с актуальным списком групп, а не по одному имени из URL.
+  const requested = groups.value.find((g) => (g.name || g) === requestedGroup)
+  if (requestedMode && requested && (requested.category || DEFAULT_CATEGORY) === DEFAULT_CATEGORY) {
+    mode.value = 'group'
+    group.value = requested.name || requested
+    await loadCategories()
+    category.value = DEFAULT_CATEGORY
+    await load()
+  }
 })
 
 async function load() {
@@ -646,6 +659,7 @@ function isHover(day, slot) {
          сразу редактор группы. Живёт, пока не выйдешь со вкладки. -->
     <div v-if="mode === ''" class="flex min-h-[40vh] flex-col items-center justify-center gap-4">
       <p class="text-sm text-text2">{{ locale.t('adminSchedule.chooseMode', 'Что показать?') }}</p>
+      <p class="max-w-md text-center text-xs text-text3">{{ locale.t('adminSchedule.chooseModeHint', 'Для правки выберите «Расписание группы»: изменения применяются только к колледжу и сохраняются как черновик до нажатия «Сохранить».') }}</p>
       <div class="flex flex-wrap justify-center gap-3">
         <AppButton variant="ghost" @click="chooseMode('teacher')">
           <User class="size-4" /> {{ locale.t('schedulePage.teacherSchedule', 'Расписание преподавателя') }}

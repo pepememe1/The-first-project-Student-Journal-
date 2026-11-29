@@ -47,6 +47,26 @@ const LOOKALIKE = {
   o: 'О',
 }
 
+/** Команды журнала регистрируются только в активной клетке. */
+export function journalCommand(event) {
+  if (event.isComposing || event.altKey) return ''
+  if (event.ctrlKey || event.metaKey) {
+    if (event.shiftKey || event.ctrlKey === event.metaKey) return ''
+    if (event.code === 'KeyS' || event.key?.toLowerCase() === 's') return 'save'
+    if (event.code === 'KeyP' || event.key?.toLowerCase() === 'p') return 'print'
+    return ''
+  }
+  if (event.key === 'Enter') return event.shiftKey ? 'previous-row' : 'next-row'
+  if (event.key === 'Tab') return 'tab'
+  return ''
+}
+
+export function isJournalKeyboardQuestion(query) {
+  const text = query.toLowerCase()
+  return /клавиатур|клавиш|keyboard|shortcut|快捷键|键盘|ctrl|cmd/.test(text)
+    && /журнал|оценк|отметк|клетк|grade|journal|cell|成绩|单元格/.test(text)
+}
+
 /** Буква отметки, которую имел в виду человек («» — клавиша не про буквы). */
 export function letterFor(key) {
   const k = String(key || '')

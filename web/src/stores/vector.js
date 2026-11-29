@@ -9,6 +9,7 @@ import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { vectorApi, parentApi } from '@/api/endpoints'
 import { isStaleSession } from '@/api/responseOwner'
+import { isJournalKeyboardQuestion } from '@/utils/gradeKeys'
 import { answerOffline } from '@/utils/vectorOffline'
 import { chatEmote } from '@/config/mascot'
 import { QUICK_COMMANDS } from '@/config/vectorCommands'
@@ -150,6 +151,7 @@ export const useVectorStore = defineStore('vector', () => {
   // Двойной клик по печатающемуся сообщению — сразу показать целиком (см. VectorPage.vue).
   function skipTyping() { _completeTyping() }
 
+  let answerGeneration = 0
   let settleTimer = null
   let speakSafety = null      // бэкстоп: если событие конца звука не придёт — не «говорим» вечно
   function settle() {
@@ -212,6 +214,10 @@ export const useVectorStore = defineStore('vector', () => {
     useEasterStore().fnafLure()
     //Новый вопрос — сразу глушим прежнюю озвучку (barge-in), не дожидаясь нового ответа:
     //Вектор не должен договаривать старое, пока пользователь уже спросил другое.
+    const generation = ++answerGeneration
+    const isCurrent = () => generation === answerGeneration
+    clearTimeout(settleTimer)
+    clearTimeout(speakSafety)
     tts.stop()
     //Прошлый ответ ещё «печатался» — договаривать нечего, раз уже спросили новое.
     _completeTyping()
@@ -228,6 +234,7 @@ export const useVectorStore = defineStore('vector', () => {
       const { data } = auth.role === 'parent'
         ? await parentApi.vectorAsk(t)
         : await vectorApi.ask(t)
+      if (!isCurrent()) return
       lastMood.value = data.mood || 'neutral'
       lastIntent.value = data.intent || 'help'
       answer = data.text || locale.t('vectorPage.done', 'Готово.')
@@ -241,12 +248,12 @@ export const useVectorStore = defineStore('vector', () => {
       // отвечает офлайн-помощник по сохранённым данным (см. utils/vectorOffline.js).
       // Различать обязательно: ответ с кодом (даже 500) означает, что сервер на связи,
       // и подменять его локальным разбором нельзя — там ответ полнее и он авторитетнее.
-      if (isStaleSession(e)) {   //Отказ прежней сессии (вышли и вошли другим) — продолжение чужой сессии молчит.
-        queued.value = null
-        return
-      }
+      // Запоздавший отказ не может менять очередь следующего аккаунта.
+      if (!isCurrent() || isStaleSession(e)) return
       if (!e.response) {
-        const local = answerOffline(t)
+        const local = isJournalKeyboardQuestion(t)
+          ? { text: locale.t('teacherJournal.legendKeys'), intent: 'journal_keyboard', mood: 'happy' }
+          : answerOffline(t)
         lastIntent.value = local.intent
         lastMood.value = local.mood
         //Тайм-аут при ЖИВОЙ сети — не «без интернета»: сервер на связи, но долго ждёт
@@ -276,55 +283,66 @@ export const useVectorStore = defineStore('vector', () => {
         })
         lastMood.value = 'neutral'
       }
-    } finally {
-      tick.value++
-      // Переход к анимации речи. На ПРИВЕТСТВИЕ (hello) Вектор сначала МАШЕТ (greeting),
-      // потом «говорит». hold=true — анимация речи ДЕРЖИТСЯ, пока играет звук (её погасит
-      // onEnd); hold=false — обычная выдержка ~3с (когда озвучки нет).
-      const startSpeaking = (hold) => {
-        if (lastIntent.value === 'hello') {
-          state.value = 'greeting'
-          clearTimeout(settleTimer)
-          settleTimer = setTimeout(() => { state.value = 'speaking'; if (!hold) settle() }, 1400)
-        } else {
+    }
+    tick.value++
+    // Переход к анимации речи. На ПРИВЕТСТВИЕ (hello) Вектор сначала МАШЕТ (greeting),
+    // потом «говорит». hold=true — анимация речи ДЕРЖИТСЯ, пока играет звук (её погасит
+    // onEnd); hold=false — обычная выдержка ~3с (когда озвучки нет).
+    const startSpeaking = (hold) => {
+      if (!isCurrent()) return
+      if (lastIntent.value === 'hello') {
+        state.value = 'greeting'
+        clearTimeout(settleTimer)
+        settleTimer = setTimeout(() => {
+          if (!isCurrent() || state.value !== 'greeting') return
           state.value = 'speaking'
           if (!hold) settle()
-        }
-      }
-      // Есть ответ и озвучка включена → маскот ДЕРЖИТ «думает», пока синтез едет, начинает
-      // говорить РОВНО со стартом звука (onStart) и держит анимацию речи, ПОКА звук не
-      // кончится (onEnd). Если звук не пришёл (медленный/сбой) — обычная выдержка через таймаут.
-      if (answer && tts.enabled) {
-        let triggered = false
-        const startFrom = (hold, durationMs) => {
-          if (!triggered) { triggered = true; startSpeaking(hold); _startTyping(msgIndex, answer, durationMs) }
-        }
-        clearTimeout(speakSafety)
-        tts.speak(answer, {
-          onStart: (durationMs) => {
-            startFrom(true, durationMs)
-            //Бэкстоп на случай, если onEnd не придёт (редкий сбой аудио).
-            clearTimeout(speakSafety)
-            speakSafety = setTimeout(() => {
-              if (state.value === 'speaking' || state.value === 'greeting') state.value = 'idle'
-            }, 20000)
-          },
-          onEnd: () => {
-            clearTimeout(speakSafety); clearTimeout(settleTimer)
-            if (state.value === 'speaking' || state.value === 'greeting') state.value = 'idle'
-          },
-        })
-        setTimeout(() => startFrom(false), 1800)   // звук не пришёл → обычная выдержка
+        }, 1400)
       } else {
-        startSpeaking(false)
-        //Озвучки нет (выключена/ошибка) — печатаем всё равно, запасным темпом по символам.
-        if (answer) _startTyping(msgIndex, answer, null)
+        state.value = 'speaking'
+        if (!hold) settle()
       }
-      //Вопрос, заданный во время ответа, уходит следом — как новый вопрос: прежний ответ
-      //уже на экране, его озвучка уступает новому (barge-in, как при обычной отправке).
+      // Пока TTS готовит звук, состояние остаётся thinking. Вопрос из очереди
+      // можно отправить только после перехода, иначе send положит его назад.
       const next = queued.value
       queued.value = null
-      if (next) send(next.text, next.displayText)
+      if (next) queueMicrotask(() => {
+        if (isCurrent()) send(next.text, next.displayText)
+      })
+    }
+    // Есть ответ и озвучка включена → маскот ДЕРЖИТ «думает», пока синтез едет, начинает
+    // говорить РОВНО со стартом звука (onStart) и держит анимацию речи, ПОКА звук не
+    // кончится (onEnd). Если звук не пришёл (медленный/сбой) — обычная выдержка через таймаут.
+    if (answer && tts.enabled) {
+      let triggered = false
+      const startFrom = (hold, durationMs) => {
+        if (triggered || !isCurrent()) return
+        triggered = true
+        startSpeaking(hold)
+        _startTyping(msgIndex, answer, durationMs)
+      }
+      clearTimeout(speakSafety)
+      tts.speak(answer, {
+        onStart: (durationMs) => {
+          if (!isCurrent()) return
+          startFrom(true, durationMs)
+          //Бэкстоп на случай, если onEnd не придёт (редкий сбой аудио).
+          clearTimeout(speakSafety)
+          speakSafety = setTimeout(() => {
+            if (state.value === 'speaking' || state.value === 'greeting') state.value = 'idle'
+          }, 20000)
+        },
+        onEnd: () => {
+          if (!isCurrent()) return
+          clearTimeout(speakSafety); clearTimeout(settleTimer)
+          if (state.value === 'speaking' || state.value === 'greeting') state.value = 'idle'
+        },
+      })
+      setTimeout(() => startFrom(false), 1800)   // звук не пришёл → обычная выдержка
+    } else {
+      startSpeaking(false)
+      //Озвучки нет (выключена/ошибка) — печатаем всё равно, запасным темпом по символам.
+      if (answer) _startTyping(msgIndex, answer, null)
     }
   }
   function ask(q, displayText) { send(q, displayText) }
@@ -340,6 +358,11 @@ export const useVectorStore = defineStore('vector', () => {
   // ⚠️ `collapsed` НЕ трогаем: это настройка устройства («я не хочу видеть шторку»),
   // а не данные пользователя, и сбрасывать её при каждом выходе было бы навязчиво.
   function reset() {
+    answerGeneration++
+    clearTimeout(settleTimer)
+    clearTimeout(speakSafety)
+    _stopTypingTimer()
+    tts.stop()
     messages.value = [{ role: 'vector', text: greetingText() }]
     input.value = ''
     queued.value = null

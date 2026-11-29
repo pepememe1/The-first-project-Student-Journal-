@@ -137,6 +137,9 @@ async function importPicked(all = false) {
               :class="categoryFilter === c.key ? 'border-accent bg-accent text-white' : 'border-border2 bg-card2 text-text2 hover:border-accent/50'"
               @click="setCategoryFilter(c.key)">{{ c.label }}</button>
     </div>
+    <p class="text-xs text-text3">
+      {{ locale.t('adminSubjects.catalogScopeHint', 'Здесь показан общий справочник предметов. Предметы, уже указанные внутри группы, могут отображаться в «Группы» даже когда общий каталог пуст.') }}
+    </p>
 
     <!-- Предметы категории с портала — что уже в каталоге, что можно добавить. -->
     <div v-if="categoryFilter" class="overflow-hidden rounded-lg border border-border bg-card shadow-card">
@@ -189,7 +192,10 @@ async function importPicked(all = false) {
         </thead>
         <tbody>
           <tr v-if="loading"><td colspan="2" class="px-4 py-6 text-center text-text3">{{ locale.t('common.loading') }}</td></tr>
-          <tr v-else-if="!rows.length"><td colspan="2" class="px-4 py-6 text-center text-text3">{{ locale.t('adminSubjects.noSubjects', 'Предметов нет') }}</td></tr>
+      <tr v-else-if="!rows.length"><td colspan="2" class="px-4 py-6 text-center text-text3">
+        <span class="block">{{ locale.t('adminSubjects.noSubjects', 'Предметов нет') }}</span>
+        <span class="mt-1 block text-xs">{{ locale.t('adminSubjects.noCatalogSubjectsHint', 'Это не удаляет предметы, привязанные к группам: они редактируются в разделе «Группы».') }}</span>
+      </td></tr>
           <tr v-for="(s, i) in rows" :key="i" class="border-b border-border last:border-0 hover:bg-bg2/60">
             <td class="px-4 py-2.5 font-medium text-text">
               <template v-if="editingRow === s.name">

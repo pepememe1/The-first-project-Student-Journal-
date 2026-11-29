@@ -4,7 +4,8 @@
 // (грустный при среднем <3 / многих пропусках; спокойный 3–4; радостный ≥4),
 // карточки статистики, проактивные инсайты и список предметов.
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
-import { RotateCw } from '@lucide/vue'
+import { Bell, RotateCw, Sparkles } from '@lucide/vue'
+import { useNavBadgesStore } from '@/stores/navBadges'
 import { studentApi, consentApi } from '@/api/endpoints'
 import StatCard from '@/components/ui/StatCard.vue'
 import ZetProgress from '@/components/ui/ZetProgress.vue'
@@ -17,6 +18,7 @@ import { useDelayedFlag } from '@/composables/useDelayedFlag'
 import GbIcon from '@/components/ui/GbIcon.vue'
 
 const locale = useLocaleStore()
+const navBadges = useNavBadgesStore()
 
 const loading = ref(true)
 const data = ref(null)
@@ -133,6 +135,7 @@ onBeforeUnmount(() => clearInterval(tipTimer))
         <div class="gb-skeleton h-4 w-40 max-w-full rounded" />
       </div>
     </div>
+    <div class="gb-skeleton h-11 w-64 max-w-full rounded lg:hidden" />
     <div class="h-px bg-border" />
     <div class="gb-skeleton h-24 rounded-lg" />
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(190px,240px)_1fr] xl:grid-cols-[minmax(300px,380px)_1fr]">
@@ -168,6 +171,15 @@ onBeforeUnmount(() => clearInterval(tipTimer))
             v-if="data?.course"> · {{ locale.t('adminGroups.courseN', { n: data.course }) }}</span>
         </p>
       </div>
+    </div>
+    <div class="flex flex-wrap gap-2 lg:hidden">
+      <RouterLink to="/student/vector" class="inline-flex min-h-11 items-center gap-1.5 rounded-sm border border-border2 bg-card px-2.5 text-sm font-medium text-text">
+        <Sparkles class="size-4 text-accent" aria-hidden="true" />{{ locale.t('nav.ai') }}
+      </RouterLink>
+      <RouterLink to="/student/notifications" class="inline-flex min-h-11 items-center gap-1.5 rounded-sm border border-border2 bg-card px-2.5 text-sm font-medium text-text">
+        <Bell class="size-4 text-accent" aria-hidden="true" />{{ locale.t('nav.notifications') }}
+        <span v-if="navBadges.notifyUnread" class="font-semibold tabular-nums text-accent">{{ navBadges.notifyUnread }}</span>
+      </RouterLink>
     </div>
     <div class="h-px bg-border" />
 

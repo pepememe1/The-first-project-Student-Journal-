@@ -42,7 +42,40 @@ from starlette.concurrency import run_in_threadpool      # noqa: E402
 #             превращала бы «оценка шанса 32 %» в «у тебя всё получится».
 _NO_VOICE_INTENTS = {"hello", "thanks", "help", "unknown",
                      "about_vsgutu", "about_college", "schedule", "weather", "howto",
-                     "homework", "server_state", "grade_target"}
+                     "homework", "server_state", "grade_target", "journal_keyboard"}
+
+_JOURNAL_KEYBOARD_HELP = {
+    "en": (
+        "In a focused journal cell, use arrow keys or Tab to navigate. Type digits or an "
+        "allowed attendance mark. Enter applies the input and moves down, Shift+Enter moves "
+        "up. Delete or Backspace clears the mark. Esc cancels pending input. Ctrl+S applies "
+        "the input and Ctrl+P opens the print preview. On Mac, use Cmd instead of Ctrl."
+    ),
+    "zh": (
+        "选中成绩单单元格后，可用方向键或 Tab 导航，输入数字或允许的考勤标记。"
+        "Enter 确认输入并下移，Shift+Enter 上移。Delete 或 Backspace 清除成绩，"
+        "Esc 取消未确认的输入。Ctrl+S 确认输入，Ctrl+P 打开打印预览。"
+        "在 Mac 上请用 Cmd 代替 Ctrl。"
+    ),
+    "ru": (
+        "В журнале можно работать с клавиатуры: стрелки переходят по клеткам; цифры и "
+        "Н/Б/О вводят отметку, если она доступна для занятия; Enter применяет ввод и "
+        "переходит вниз, Shift+Enter — вверх; Tab и Shift+Tab "
+        "переходят по клеткам; Delete или Backspace снимают отметку; Escape отменяет "
+        "незаписанный ввод; Ctrl+S (на Mac Cmd+S) сохраняет ввод в активной клетке; "
+        "Ctrl+P (на Mac Cmd+P) открывает предпросмотр журнала, если фокус находится в "
+        "журнале."
+    ),
+}
+
+
+def _asks_journal_keyboard(text: str) -> bool:
+    """Распознаёт справочный вопрос о клавиатуре без LLM и без нестрогих догадок."""
+    normalized = vector_nlu.normalize(text)
+    return (any(word in normalized for word in ("клавиатур", "клавиш", "keyboard", "shortcut",
+                                                     "快捷键", "键盘", "ctrl", "cmd"))
+            and any(word in normalized for word in ("журнал", "оценк", "отметк", "клетк",
+                                                     "grade", "journal", "cell", "成绩", "单元格")))
 
 
 def _names_a_person(text: str, db: Session) -> bool:
@@ -223,7 +256,9 @@ def answer_vector_question(question: str, user: User, db: Session, context: str 
         role_for_static = ("parent" if voice_role == "parent" else user.role
                            if user.role in ("student", "teacher", "admin", "moderator")
                            else "student")
-        if intent in _STATIC_TEXT_INTENTS:
+        if intent == "journal_keyboard":
+            result["text"] = _JOURNAL_KEYBOARD_HELP.get(locale, _JOURNAL_KEYBOARD_HELP["ru"])
+        elif intent in _STATIC_TEXT_INTENTS:
             _localize_static(result, role_for_static, locale, addressee or user)
         elif not _names_a_person(result.get("text", ""), db):
             #🔒 Перевод моделью — только текст БЕЗ ФИО (29.09.2026). Список группы или
@@ -944,6 +979,73 @@ def _schedule_answer(db: Session, group: str, msg: str, day) -> tuple:
     body = "\n• ".join(fmt(l) for l in lessons_day)
     return (f"{label} ({dname}), {'II' if week == '2' else 'I'} неделя — группа {group}:\n• "
             + body, {"day": dname, "count": len(lessons_day)})
+
+
+def _teacher_schedule_answer(user: User, msg: str, day) -> tuple:
+    """Личное расписание колледжа из того же портального снимка, что и экран расписания.
+
+    Полный снимок строится в фоне: запрос Вектора не имеет права сам ходить на портал и
+    блокировать event loop. Пока снимка нет, возвращаем честное ожидание, а не пустое
+    расписание или первую группу преподавателя.
+    """
+    snap, building = schedule_web.full_state("college")
+    if snap is None:
+        if building:
+            return ("Портальное расписание колледжа ещё готовится — попробуйте через минуту.",
+                    {"building": True})
+        return ("Портальное расписание колледжа пока недоступно — попробуйте чуть позже.", {})
+    names = list((snap.teacher_index or {}).keys())
+    portal_name = schedule_web.match_teacher(W.display_name(user), names)
+    weeks = schedule_web.teacher_weeks(snap, portal_name) if portal_name else None
+    if not weeks:
+        return ("Не нашёл ваши пары в портальном расписании колледжа. Другие категории и замены проверьте во вкладке «Расписание».", {})
+
+    import datetime as _dt
+    today = _today()
+    today_idx = today.weekday()
+    if day == "today":
+        target = today
+    elif day == "tomorrow":
+        target = today + _dt.timedelta(days=1)
+    elif isinstance(day, int):
+        target = today + _dt.timedelta(days=(day - today_idx) % 7)
+    else:
+        target = today
+    idx = target.weekday()
+    def fmt(lesson):
+        subject = lesson.get("subject") or lesson.get("raw") or "занятие"
+        room = f", ауд. {lesson['room']}" if lesson.get("room") else ""
+        group = f", группа {lesson['group']}" if lesson.get("group") else ""
+        return f"{lesson.get('pair_no', '?')} пара ({lesson.get('time', '')}) — {subject}{room}{group}"
+
+    if not day and "когда" in vector_nlu.normalize(msg):
+        entries = [
+            (wk, name, lesson)
+            for wk, days in sorted(weeks.items())
+            for name in _SCHED_DAYS
+            for lesson in days.get(name, [])
+        ]
+        subjects = sorted({lesson["subject"] for _, _, lesson in entries if lesson.get("subject")})
+        subject = vector_nlu.match_subject(msg, subjects)
+        if not subject:
+            return ("Уточните название предмета, как во вкладке «Расписание».", {})
+        lines = [f"{name}, {'II' if wk == '2' else 'I'} неделя — {fmt(lesson)}"
+                 for wk, name, lesson in entries if _subj_match(subject, lesson.get("subject", ""))]
+        return (f"По портальному расписанию колледжа, предмет «{subject}»:\n• " + "\n• ".join(lines),
+                {"subject": subject, "count": len(lines)})
+
+    if idx > 5:
+        return ("В этот день по портальному расписанию колледжа пар нет. 🐯", {"day": "", "count": 0})
+    week = str(schedule_web.current_week_parity(target) or 1)
+    dname = _SCHED_DAYS[idx]
+    label = {"today": "Сегодня", "tomorrow": "Завтра"}.get(day, _SCHED_DAYS_FULL[idx])
+    lessons = weeks.get(week, {}).get(dname, [])
+    if not lessons:
+        return (f"{label} ({dname}, {'II' if week == '2' else 'I'} неделя) у вас нет пар в портальном расписании колледжа. 🐯",
+                {"day": dname, "count": 0, "teacher": portal_name})
+    body = "\n• ".join(fmt(lesson) for lesson in lessons)
+    return (f"{label} ({dname}), {'II' if week == '2' else 'I'} неделя — ваши пары по портальному расписанию колледжа:\n• "
+            + body, {"day": dname, "count": len(lessons), "teacher": portal_name})
 
 
 #Сколько домашних заданий показываем в ответе. Больше — это уже не ответ, а простыня:
@@ -1809,6 +1911,16 @@ def _teacher_facts(msg: str, nlu: dict, user: User, db: Session, cfg: dict,
     без учебной нагрузки получал «за вами нет групп», хотя видел группу на экране."""
     intent, group, surname = nlu["intent"], nlu["group"], nlu["surname"]
     subject, day = nlu["subject"], nlu["day"]
+    if intent == "schedule":
+        if group:
+            text, facts = _schedule_answer(db, group, msg, day)
+            return {"text": text, "mood": "neutral", "intent": "schedule", "facts": facts}
+        question = vector_nlu.normalize(msg)
+        personal = re.search(r"\b(у меня|мо[еи]|мо[юя]|сво[еиюя]|мне)\b", question)
+        if personal and "групп" not in question:
+            text, facts = _teacher_schedule_answer(user, msg, day)
+            return {"text": text, "mood": "neutral", "intent": "schedule", "facts": facts,
+                    "no_voice": True}
     ty0, ts0 = W.current_term(cfg)
     pairs = W.teacher_assignments(db, user.id, ty0, ts0)
     subjects_by_group: dict = {}
@@ -1833,8 +1945,8 @@ def _teacher_facts(msg: str, nlu: dict, user: User, db: Session, cfg: dict,
 
     if intent == "schedule":
         #Расписание публично (страница «Расписание без входа»), поэтому любая группа.
-        if group or len(groups) == 1:
-            text, facts = _schedule_answer(db, group or groups[0], msg, day)
+        if len(groups) == 1:
+            text, facts = _schedule_answer(db, groups[0], msg, day)
             return {"text": text, "mood": "neutral", "intent": "schedule", "facts": facts}
         #Групп несколько, а не названа ни одна. Раньше молча бралась ПЕРВАЯ ПО АЛФАВИТУ:
         #на «что сегодня» преподаватель получал расписание одной группы и не узнавал,
@@ -1973,6 +2085,9 @@ def _vector_facts(msg: str, user: User, db: Session, cfg: dict, addressee=None) 
     ВСЕГДА в ответе: по нему клиент выбирает эмоцию/анимацию маскота. Числа — только из SQL.
     `addressee` — к кому обращаться в приветствии (родитель спрашивает данными ребёнка)."""
     role = user.role if user.role in ("student", "teacher", "admin", "moderator") else "student"
+    if _asks_journal_keyboard(msg):
+        return {"text": _JOURNAL_KEYBOARD_HELP["ru"], "mood": "happy", "intent": "journal_keyboard",
+                "facts": {}, "no_voice": True}
     subjects = _known_subjects(user, db)
     surnames = _known_surnames(user, db)
     nlu = vector_nlu.classify(msg, surnames=surnames, subjects=subjects,

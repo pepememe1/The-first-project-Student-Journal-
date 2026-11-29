@@ -3,6 +3,7 @@
 // удаление; кнопка «🏫 Из расписания» добавляет спарсенные группы колледжа (как в
 // десктопе). Пишется в те же таблицы (id=grp:name) → синкается в десктоп.
 import { ref, computed, watch, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import StickyXScroll from '@/components/ui/StickyXScroll.vue'
 import { adminApi, scheduleApi, termsApi } from '@/api/endpoints'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -20,11 +21,19 @@ import IconButton from '@/components/ui/IconButton.vue'
 const toast = useToast()
 const { confirmDelete } = useDeleteConfirm()
 const locale = useLocaleStore()
+const router = useRouter()
 const rows = ref([])
 const loading = ref(true)
 const allSubjects = ref([])
 const parsedGroups = ref([])
 const allTeachers = ref([])   // §ролей: [{id, name, subjects}] — для выбора препода на предмет
+
+function openGroupSchedule(g) {
+  // Редактор накладывает ScheduleOverride только на колледж; не предлагаем
+  // действие для остальных каталогов, чтобы ссылка не создавала ложного ожидания.
+  if ((g.category || 'college') !== 'college') return
+  router.push({ path: '/admin/schedule', query: { mode: 'group', category: 'college', group: g.name } })
+}
 
 // ── Категории расписания (schedule/parser.py::CATEGORIES) — та же идея, что в
 // «Расписании»: кнопки-фильтр сверху таблицы + выбор при создании группы. «Все
@@ -548,6 +557,7 @@ async function importParsed() {
             <td class="whitespace-nowrap px-4 py-2.5 text-right">
               <IconButton icon="importPlan" :label="locale.t('adminGroups.importEsstuTitle', 'Импорт специальности/плана с сайта ВСГУТУ')" @click="openImport(g)" />
               <IconButton icon="hours" :label="locale.t('adminGroups.hoursTitle', 'Учебные часы по предметам')" @click="openHours(g)" />
+              <IconButton v-if="(g.category || 'college') === 'college'" icon="calendar" :label="locale.t('adminGroups.editScheduleTitle', 'Редактировать расписание группы')" @click="openGroupSchedule(g)" />
               <IconButton icon="invite" :label="locale.t('adminGroups.inviteTitle', 'Пригласить студентов ссылкой')" @click="inviteGroup = g.name" />
               <IconButton icon="edit" :label="locale.t('adminGroups.editBtnTitle', 'Изменить')" @click="openEdit(g)" />
               <IconButton icon="delete" tone="danger" :label="locale.t('common.delete')" @click="del(g)" />
@@ -574,15 +584,18 @@ async function importParsed() {
              class="rounded-sm border border-border2 px-2 py-1.5 hover:bg-bg2">
           <div class="flex items-center gap-3">
             <span class="min-w-0 flex-1 truncate text-sm text-text" :title="r.subject">{{ r.subject }}</span>
+            <label class="shrink-0 text-xs text-text3" :for="`hours-${hoursGroup}-${r.subject}`">{{ locale.t('adminGroups.hoursTotalLabel', 'Часы за семестр') }}</label>
             <span class="shrink-0 text-xs text-text3">{{ locale.t('adminGroups.hoursDoneLabel', { n: r.hours_done }) }}</span>
-            <input v-model.number="r.hours_total" type="number" min="0" step="2"
+            <input :id="`hours-${hoursGroup}-${r.subject}`" v-model.number="r.hours_total" type="number" min="0" step="2"
+                   :aria-label="locale.t('adminGroups.hoursTotalAria', { subject: r.subject })"
                    class="h-9 w-24 shrink-0 rounded-sm border border-border2 bg-card2 px-2 text-right text-sm text-text outline-none focus:border-accent" />
           </div>
           <!-- ЗЕТ (docs/done/PLAN-ZET.md): подсказка zet_hint — СЕРАЯ, только placeholder,
                автоматом никогда не сохраняется, пока администратор явно не впишет число. -->
           <div class="mt-1.5 flex items-center gap-2">
-            <span class="shrink-0 text-xs text-text3">{{ locale.t('adminGroups.zetLabel', 'ЗЕТ') }}</span>
-            <input v-model="r.zet" type="number" min="0" step="0.1"
+            <label class="shrink-0 text-xs text-text3" :for="`zet-${hoursGroup}-${r.subject}`">{{ locale.t('adminGroups.zetTotalLabel', 'ЗЕТ за предмет') }}</label>
+            <input :id="`zet-${hoursGroup}-${r.subject}`" v-model="r.zet" type="number" min="0" step="0.1"
+                   :aria-label="locale.t('adminGroups.zetAria', { subject: r.subject })"
                    :placeholder="r.zet_hint ? String(r.zet_hint) : ''"
                    class="h-8 w-20 shrink-0 rounded-sm border border-border2 bg-card2 px-2 text-right text-xs text-text outline-none placeholder:text-text3 focus:border-accent" />
             <span v-if="r.zet_hint" class="text-[11px] text-text3">{{ locale.t('adminGroups.zetHintFormula', { hint: r.zet_hint }) }}</span>

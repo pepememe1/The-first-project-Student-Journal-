@@ -27,7 +27,7 @@ import {
 import EmptyState from '@/components/ui/EmptyState.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import { attemptKey, needsRetake as needsRetakeShared } from '@/utils/grades'   //контракт с Python
-import { BUFFER_TIMEOUT_MS, resolveKey } from '@/utils/gradeKeys'
+import { BUFFER_TIMEOUT_MS, journalCommand, resolveKey } from '@/utils/gradeKeys'
 import { isHandheld } from '@/utils/device'
 import { practiceAverage, scaleValues, toFivePoint, groupAverage as groupAverageOf, markOfAverage } from '@/utils/grading'  //кастомная шкала препода (§ролей, 3.3.1) + офлайн-пересчёт среднего
 import { markTextClass } from '@/utils/markTone'
@@ -343,9 +343,11 @@ function rawValue(v) { return (v || '').split(' ')[0] }   // «5 (Зачтено
 // ⚠️ Собственная клавиатурная навигация `<select>` нам мешает: она ищет ПОДПИСЬ пункта,
 // то есть латинская «j» у неё не значит ничего, а цифра выбирает первый попавшийся
 // пункт, начинающийся с неё. Поэтому у распознанных нажатий отменяем стандартное
-// поведение, а всё остальное (Tab, стрелки, Home/End) отдаём браузеру нетронутым.
+// поведение. Tab сохраняет обычный порядок фокуса, в том числе выход из таблицы.
 const keyBuffer = ref('')          //набранное в многозначной шкале («8» → ждём «5»)
-//🔥 ВЛАДЕЛЕЦ НАБОРА — ССЫЛКА НА СТУДЕНТА, А НЕ СТРОКА С ЕГО ФАМИЛИЕЙ (починено
+// Ссылка на строку нужна как запасной идентификатор у старых записей без student_id.
+// Совпадение по student_id переживает фоновое обновление журнала во время набора.
+//🔥 ВЛАДЕЛЕЦ НАБОРА — СТУДЕНТ, А НЕ СТРОКА С ЕГО ФАМИЛИЕЙ (починено
 //21.09.2026). Здесь стоял ключ `${s.student_id || s.surname}|${col.key}`, и у ДВУХ
 //ПОЛНЫХ ТЁЗОК без `student_id` (записи до миграции, ревью J08) он совпадал: переход
 //между их строками в одном занятии набор не сбрасывал, и цифра, начатая у первого,
@@ -356,19 +358,24 @@ let keyBufferOwner = null          //{ s, col, key, ri } — кто начал �
 let keyBufferTimer = null          //пауза, после которой набранное применяется само
 
 function sameCell(owner, s, col) {
-  return !!owner && owner.s === s && owner.key === col.key && owner.ri === col.ri
+  if (!owner || owner.key !== col.key || owner.ri !== col.ri) return false
+  return owner.s === s || (!!s.student_id && owner.s.student_id === s.student_id)
+}
+
+function clearKeyBuffer() {
+  if (keyBufferTimer) { clearTimeout(keyBufferTimer); keyBufferTimer = null }
+  keyBuffer.value = ''
+  keyBufferOwner = null
 }
 
 function flushKeyBuffer() {
-  if (keyBufferTimer) { clearTimeout(keyBufferTimer); keyBufferTimer = null }
   const pending = keyBuffer.value
   const owner = keyBufferOwner
-  keyBuffer.value = ''
-  keyBufferOwner = null
+  clearKeyBuffer()
   if (!pending || !owner) return
   //Применяем накопленное, только если оно допустимо ЗДЕСЬ: за время паузы человек мог
   //уйти в ячейку другого занятия, где своя шкала.
-  if (cellOptions(owner.col.l).map(String).includes(pending)) onCell(owner.s, owner.col, pending)
+  if (cellOptions(owner.col.l).map(String).includes(pending)) return onCell(owner.s, owner.col, pending)
 }
 
 // ⚠️ ТОЛЬКО КОМПЬЮТЕР (уточнение тестеров, 20.09.2026). На телефоне ввода с клавиатуры
@@ -396,6 +403,15 @@ function onPick(value) {
   if (s && col) onCell(s, col, value)
 }
 
+function cellLabel(s, col) {
+  return `${s.surname} ${s.name} · ${pickerSubtitle(col)} · ${rawValue(s.grades[col.key]) || '—'}`
+}
+
+function onSelectGrade(s, col, value) {
+  clearKeyBuffer()
+  onCell(s, col, value)
+}
+
 // Стрелки ходят по клеткам, как в таблице, а не листают значения списка: у `<select>`
 // стрелка вверх-вниз сразу меняла и сохраняла оценку соседнего значения (живой прогон
 // 27.10.2026) — одно неловкое нажатие правило журнал. Оценку ставит цифра или Alt+↓.
@@ -417,9 +433,29 @@ function moveCell(target, [dr, dc]) {
   }
 }
 
-function onCellKey(s, col, e) {
-  if (!keyboardInput) return                           //телефон — клавиатурного ввода нет
-  if (e.ctrlKey || e.altKey || e.metaKey) return       //сочетания — не наш ввод
+async function onCellKey(s, col, e) {
+  if (!keyboardInput || e.isComposing) return
+  const command = journalCommand(e)
+  if (!command && (e.ctrlKey || e.altKey || e.metaKey)) return
+  if (keyBufferOwner && !sameCell(keyBufferOwner, s, col)) flushKeyBuffer()
+  if (command) {
+    flushKeyBuffer()
+    if (command === 'tab') return
+    e.preventDefault()
+    if (command === 'next-row' || command === 'previous-row') {
+      moveCell(e.target, [command === 'next-row' ? 1 : -1, 0])
+    } else if (command === 'print' && !e.repeat) {
+      const { target } = e
+      const printGroup = group.value
+      const printSubject = subject.value
+      // Цифра могла записаться сразу, без буфера. Предпросмотр читает серверные данные.
+      await Promise.allSettled(gradeWrites)
+      if (target.isConnected && group.value === printGroup && subject.value === printSubject) {
+        openFmt('journal')
+      }
+    }
+    return
+  }
   if (ARROWS[e.key]) {
     e.preventDefault()
     if (keyBufferOwner) flushKeyBuffer()
@@ -431,7 +467,6 @@ function onCellKey(s, col, e) {
   //набранная «8» пропадала МОЛЧА, стоило нажать клавишу в соседней строке. Для
   //преподавателя, который идёт по списку группы сверху вниз, это рабочий темп: оценка
   //просто не появлялась, и понять почему было нечем.
-  if (keyBufferOwner && !sameCell(keyBufferOwner, s, col)) flushKeyBuffer()
   const decision = resolveKey(e.key, {
     allowed: cellOptions(col.l).map(String),
     buffer: keyBuffer.value,
@@ -453,7 +488,8 @@ function onCellKey(s, col, e) {
   onCell(s, col, decision.kind === 'clear' ? '' : decision.value)
 }
 
-onBeforeUnmount(() => { if (keyBufferTimer) clearTimeout(keyBufferTimer) })
+watch([group, subject], clearKeyBuffer, { flush: 'sync' })
+onBeforeUnmount(clearKeyBuffer)
 function needsRetake(s, col) { return needsRetakeShared(s.grades, col.l.id, col.ri) }
 
 // Короткое ФИО для мобилки: «Иванчиков Егор Андреевич» → «Иванчиков Е.А.». Полная
@@ -681,9 +717,14 @@ async function setExamGrade(s, col, value) {
     }
   }
 }
+const gradeWrites = new Set()
 function onCell(s, col, value) {
-  if (col.l.type === 'Экзамен' || col.ri > 0) setExamGrade(s, col, value)
-  else setGrade(s, col.key, value)
+  const result = col.l.type === 'Экзамен' || col.ri > 0
+    ? setExamGrade(s, col, value)
+    : setGrade(s, col.key, value)
+  const write = result.finally(() => gradeWrites.delete(write))
+  gradeWrites.add(write)
+  return write
 }
 
 // ── ПКМ-меню на заголовке занятия (изменить / пересдача / удалить) ──────────────
@@ -1291,10 +1332,12 @@ async function requestOffice(options) {
                       :class="[gradeClass(s.grades[col.key], col.l),
                                isPending(s, col) ? 'border-dashed border-yellow' : 'border-border2',
                                flashKey === cellKey(s, col.key) ? 'ring-2 ring-accent' : '']"
-                      :aria-label="`${s.surname} ${s.name}: ${rawValue(s.grades[col.key]) || '—'}`"
+                      :aria-label="cellLabel(s, col)"
                       class="h-11 w-14 rounded-sm border bg-card2 text-center text-base outline-none transition-colors active:border-accent"
                       @click="openPicker(s, col)">{{ rawValue(s.grades[col.key]) || '·' }}</button>
               <select v-else :value="rawValue(s.grades[col.key])"
+                      :aria-label="cellLabel(s, col)"
+                      aria-keyshortcuts="Enter Shift+Enter Control+s Meta+s Control+p Meta+p Delete Backspace"
                       :class="[gradeClass(s.grades[col.key], col.l),
                                isPending(s, col) ? 'border-dashed border-yellow' : 'border-border2',
                                flashKey === cellKey(s, col.key) ? 'ring-2 ring-accent' : '']"
@@ -1302,7 +1345,7 @@ async function requestOffice(options) {
                         ? locale.t('teacherJournal.cellPending', 'Ещё не отправлено на сервер')
                         : (s.grades[col.key] || '')"
                       class="h-9 w-14 cursor-pointer rounded-sm border bg-card2 text-center text-sm outline-none transition-colors hover:border-accent focus:border-accent disabled:cursor-default disabled:opacity-70"
-                      @change="onCell(s, col, $event.target.value)"
+                      @change="onSelectGrade(s, col, $event.target.value)"
                       @keydown="onCellKey(s, col, $event)">
                 <!-- Пустой пункт — это «убрать отметку». Точка без подписи этого не говорила:
                      снять ошибочную оценку было нечем, если не знать заранее. В пустой клетке
@@ -1342,7 +1385,7 @@ async function requestOffice(options) {
       <span><b>О</b> {{ locale.t('teacherJournal.legendO', 'опоздал — в пропуски НЕ идёт') }}</span>
       <span v-if="keyboardInput" class="inline-flex items-center gap-1">
         <GbIcon name="keyboard" class="size-3.5 shrink-0" />
-        {{ locale.t('teacherJournal.legendKeys', 'стрелки — по клеткам, цифра или буква — отметка, Delete — убрать') }}
+        {{ locale.t('teacherJournal.legendKeys') }}
       </span>
     </div>
 

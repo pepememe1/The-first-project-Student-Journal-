@@ -30,7 +30,7 @@ const PLAYERS = {
 }
 const player = computed(() => PLAYERS[act.kind] || null)
 const title = computed(() =>
-  act.activity?.title || locale.t(`activity.kind.${act.kind}`, act.kind))
+  act.activity?.title || (act.kind ? locale.t(`activity.kind.${act.kind}`, act.kind) : ''))
 
 // ── Предпросмотр для свёрнутого окна ────────────────────────────────────────────────
 // Берём ТО ЖЕ живое состояние, что рисует полный экран (`act.state`), — второго

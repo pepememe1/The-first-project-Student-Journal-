@@ -176,7 +176,8 @@ function human(n) {
   return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`
 }
 function humanUptime(sec) {
-  let s = Math.floor(sec || 0)
+  if (typeof sec !== 'number' || !Number.isFinite(sec)) return '—'
+  let s = Math.floor(sec)
   const d = Math.floor(s / 86400); s -= d * 86400
   const h = Math.floor(s / 3600); s -= h * 3600
   const m = Math.floor(s / 60)
@@ -193,7 +194,8 @@ function termLabel(t) {
   return t ? locale.t('adminServer.termLabel', { year: t.year, semester: seasonLabel(t.semester) }) : '—'
 }
 const reqLoad = computed(() => metrics.value?.requests?.load || null)
-const localUptime = computed(() => humanUptime(metrics.value?.uptime || info.value?.uptime_sec))
+const localUptime = computed(() => humanUptime(metrics.value?.uptime ?? info.value?.uptime_sec))
+const processUptime = computed(() => humanUptime(metrics.value?.process_uptime ?? info.value?.process_uptime_sec))
 const heaviest = computed(() => {
   const items = (tree.value?.items || []).filter((x) => x.size > 0)
   return [...items].sort((a, b) => b.size - a.size).slice(0, 8)
@@ -422,8 +424,12 @@ const pickedServer = computed(() => servers.value.find((s) => s.id === picked.va
             <p class="font-medium text-text">{{ info.version }}</p>
           </div>
           <div>
-            <p class="text-tiny uppercase text-text3">{{ locale.t('adminServer.uptimeLabel', 'Работает без перезапуска') }}</p>
+            <p class="text-tiny uppercase text-text3">{{ locale.t('adminServer.machineUptimeLabel', 'Машина работает без перезагрузки') }}</p>
             <p class="font-medium text-text">{{ localUptime }}</p>
+          </div>
+          <div>
+            <p class="text-tiny uppercase text-text3">{{ locale.t('adminServer.processUptimeLabel', 'Сервер работает без перезапуска') }}</p>
+            <p class="font-medium text-text">{{ processUptime }}</p>
           </div>
           <div>
             <p class="text-tiny uppercase text-text3">{{ locale.t('adminServer.termHeading', 'Учебный период') }}</p>

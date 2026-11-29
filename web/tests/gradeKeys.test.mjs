@@ -17,10 +17,22 @@ import assert from 'node:assert/strict'
 
 import { readFileSync } from 'node:fs'
 
-import { letterFor, resolveKey } from '../src/utils/gradeKeys.js'
+import { isJournalKeyboardQuestion, journalCommand, letterFor, resolveKey } from '../src/utils/gradeKeys.js'
 
 const FIVE = ['', '2', '3', '4', '5', 'Н', 'Б', 'О']
 const HUNDRED = ['', ...Array.from({ length: 101 }, (_, i) => String(i)), 'Н', 'Б', 'О']
+
+test('команды журнала узнаются в обеих раскладках и оставляют системные сочетания браузеру', () => {
+  const event = (key, flags = {}) => ({ key, ctrlKey: false, metaKey: false, ...flags })
+  assert.equal(journalCommand(event('ы', { code: 'KeyS', ctrlKey: true })), 'save')
+  assert.equal(journalCommand(event('p', { metaKey: true })), 'print')
+  assert.equal(journalCommand(event('p', { ctrlKey: true, shiftKey: true })), '')
+  assert.equal(journalCommand(event('p', { ctrlKey: true, altKey: true })), '')
+  assert.equal(journalCommand(event('Enter', { isComposing: true })), '')
+  assert.equal(journalCommand(event('Enter')), 'next-row')
+  assert.equal(journalCommand(event('Enter', { shiftKey: true })), 'previous-row')
+  assert.equal(journalCommand(event('Tab', { shiftKey: true })), 'tab')
+})
 
 test('цифра пятибалльной шкалы ставится сразу', () => {
   for (const d of ['2', '3', '4', '5']) {
@@ -197,4 +209,14 @@ test('прямое совпадение НЕ действует на цифры'
   //ровно тот дефект, от которого заведён буфер.
   const HUNDRED_ONLY = ['', ...Array.from({ length: 101 }, (_, i) => String(i))]
   assert.deepEqual(resolveKey('5', { allowed: HUNDRED_ONLY }), { kind: 'buffer', buffer: '5' })
+})
+
+test('офлайн-справка понимает вопрос о клавиатуре на трёх языках', () => {
+  for (const question of [
+    'Какими клавишами вводить оценки?',
+    'What keyboard shortcuts work in the gradebook?',
+    '成绩单有哪些键盘快捷键？',
+  ]) assert.ok(isJournalKeyboardQuestion(question), question)
+  assert.equal(isJournalKeyboardQuestion('What grade did I get?'), false)
+  assert.equal(isJournalKeyboardQuestion('Where is my keyboard?'), false)
 })
