@@ -130,6 +130,19 @@ STACK = ("linux kernel", "ubuntu", "openssh", "openssl", "glibc", "sudo", "syste
 KEV_FIELDS = ("cveID", "vendorProject", "product", "vulnerabilityName", "dateAdded")
 
 
+def _fetch_kev(fetch) -> dict:
+    """Одна повторная попытка для временного отказа чтения CISA."""
+    try:
+        return fetch(KEV_URL, timeout=60)
+    except (TimeoutError, ConnectionError, urllib.error.URLError) as error:
+        if isinstance(error, urllib.error.HTTPError) and error.code not in (408, 500, 502, 503, 504):
+            raise
+        print(f"vulnwatch: CISA KEV, повтор запроса ({type(error).__name__})",
+              file=sys.stderr, flush=True)
+    time.sleep(3)
+    return fetch(KEV_URL, timeout=60)
+
+
 def kev_feed(fetch=_http_json, *, persist: bool = True) -> list:
     """Список CISA «уже используют в атаках» (нужные поля); кэш на 12 часов."""
     path = os.path.join(STATE_DIR, "kev.json")
@@ -143,7 +156,7 @@ def kev_feed(fetch=_http_json, *, persist: bool = True) -> list:
     except (OSError, ValueError, IndexError):
         pass
     feed = [{k: v.get(k) or "" for k in KEV_FIELDS}
-            for v in fetch(KEV_URL, timeout=60).get("vulnerabilities") or [] if v.get("cveID")]
+            for v in _fetch_kev(fetch).get("vulnerabilities") or [] if v.get("cveID")]
     if persist:
         os.makedirs(STATE_DIR, exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
@@ -623,6 +636,11 @@ def main(argv=None) -> int:
 
     out["history"] = history[-HISTORY_MAX:]
     out["last_attempt"]["errors"] = list(out["errors"])
+    for error in out["errors"]:
+        # Вывод пакетных менеджеров может содержать локальные пути и адреса репозиториев.
+        if error.startswith(("обновление Python не выполнено:", "обновление ОС не выполнено:")):
+            error = error.partition(":")[0]
+        print(f"vulnwatch: неполная проверка: {error}", file=sys.stderr, flush=True)
     if not out["errors"] and not dry:
         out["last_success"] = now
     elif previous_success:

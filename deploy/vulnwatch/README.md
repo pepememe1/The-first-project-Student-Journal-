@@ -11,6 +11,10 @@
 Итог — в `/var/lib/gb-vulnwatch/state.json` и в вечернем
 письме, раздел «Защита».
 
+При временном сетевом отказе CISA KEV сторож повторяет запрос один раз в том же
+запуске. Если проверка остаётся неполной, код завершения ненулевой, а причина
+остаётся в `journalctl -u gb-vulnwatch.service` после следующего успешного запуска.
+
 ```bash
 install -m 644 deploy/vulnwatch/gb-vulnwatch.service deploy/vulnwatch/gb-vulnwatch.timer /etc/systemd/system/
 systemctl daemon-reload && systemctl enable --now gb-vulnwatch.timer

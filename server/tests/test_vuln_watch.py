@@ -4,6 +4,9 @@
 import json
 import re
 import time
+from urllib.error import HTTPError
+
+import pytest
 
 import college_clock
 from app import nightly_report, vuln_watch
@@ -358,7 +361,7 @@ def test_dry_run_is_read_only_including_kev_cache(monkeypatch, tmp_path):
     assert (tmp_path / "state.json").read_text(encoding="utf-8") == '{"sentinel": 1}'
 
 
-def test_failed_source_keeps_last_successful_snapshot(monkeypatch, tmp_path):
+def test_failed_source_keeps_last_successful_snapshot(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(vuln_watch, "STATE_DIR", str(tmp_path))
     old = {"checked_at": 100.0, "python": [{"package": "pillow", "fixed": "1"}],
            "kev_week": [], "kev_total": 2, "last_success": 100.0}
@@ -374,3 +377,60 @@ def test_failed_source_keeps_last_successful_snapshot(monkeypatch, tmp_path):
     assert state["python"] == old["python"]
     assert state["last_success"] == 100.0
     assert len(state["last_attempt"]["errors"]) == 2
+    monkeypatch.setattr(vuln_watch, "kev_feed", lambda: [])
+    monkeypatch.setattr(vuln_watch, "find_python_vulns", lambda pkgs: [])
+    assert vuln_watch.main([]) == 0
+    assert vuln_watch.read_state()["last_attempt"]["errors"] == []
+    journal = capsys.readouterr().err
+    assert "список CISA KEV не скачался: TimeoutError" in journal
+    assert "OSV не ответил: TimeoutError" in journal
+
+
+def test_cisa_timeout_retries_within_the_same_run(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(vuln_watch, "STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(college_clock, "can_start_maintenance", lambda: False)
+    monkeypatch.setattr(vuln_watch, "installed", lambda: {})
+    monkeypatch.setattr(vuln_watch, "find_python_vulns", lambda pkgs: [])
+    waits = []
+    monkeypatch.setattr(vuln_watch.time, "sleep", waits.append)
+    calls = []
+    cve_id = "CVE-2000-0001"
+    kev_feed = vuln_watch.kev_feed
+
+    def fetch(url, *, timeout):
+        calls.append((url, timeout))
+        if len(calls) == 1:
+            raise TimeoutError()
+        return {"vulnerabilities": [{"cveID": cve_id}]}
+
+    monkeypatch.setattr(vuln_watch, "kev_feed", lambda: kev_feed(fetch))
+    assert vuln_watch.main([]) == 0
+    assert calls == [(vuln_watch.KEV_URL, 60)] * 2
+    assert len(waits) == 1
+    assert vuln_watch.read_state()["last_attempt"]["errors"] == []
+    assert json.loads((tmp_path / "kev.json").read_text(encoding="utf-8"))[0]["cveID"] == cve_id
+    assert "TimeoutError" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("error", "attempts"), [
+    (TimeoutError, 2),
+    (lambda: HTTPError(vuln_watch.KEV_URL, 403, "Forbidden", {}, None), 1),
+])
+def test_cisa_failure_does_not_retry_indefinitely_or_replace_cache(
+    monkeypatch, tmp_path, error, attempts,
+):
+    monkeypatch.setattr(vuln_watch, "STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(vuln_watch, "KEV_TTL_S", 0)
+    monkeypatch.setattr(vuln_watch.time, "sleep", lambda _: None)
+    cache = tmp_path / "kev.json"
+    cache.write_text('[{"cveID": "CVE-2000-0001"}]', encoding="utf-8")
+    calls = []
+
+    def fetch(url, *, timeout):
+        calls.append(url)
+        raise error()
+
+    with pytest.raises(type(error())):
+        vuln_watch.kev_feed(fetch)
+    assert calls == [vuln_watch.KEV_URL] * attempts
+    assert json.loads(cache.read_text(encoding="utf-8")) == [{"cveID": "CVE-2000-0001"}]
